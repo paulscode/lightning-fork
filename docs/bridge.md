@@ -207,18 +207,17 @@ through Tor when this node uses Tor:
 
 ### Without Neoxa
 
-With `bridgerpc.ratesource=nonkyc` the two exchanges trade places, so that
-the bridge keeps quoting if Neoxa stops or goes away:
+With `bridgerpc.ratesource=nonkyc` the bridge prices from NonKYC alone, so
+that it keeps quoting whatever Neoxa does:
 
 - The price is read from NonKYC's BTCB2_BTC book, and the cross-check is its
   BTCB2_USDT book over BTC/USD, with the same 5% limit.
 - A NonKYC book whose own time is more than five minutes old stops quoting.
-- Neoxa's BTCB2_BTC book is the second venue only while Neoxa answers, its
-  ticker is current, its BTCB2_BTC and BTCB2_USDC books agree within 5%, and
-  its book has not sat unchanged for ten minutes while NonKYC's moved.
-  Otherwise the bridge prices on NonKYC alone and says why in `rate_notes`.
-  A Neoxa that passes these checks but is more than `bridgerpc.maxvenuegap`
-  away from NonKYC still stops the direction that would trade at the gap.
+- Neoxa is not read at all, not even as a second venue: an exchange that is
+  closing can trade far from the market while its own books still agree with
+  each other. Each direction trades at its own side of NonKYC's book.
+- A BTCB2_BTC book unchanged for ten minutes while NonKYC's BTCB2_USDT book
+  moved widens the fee by 0.5%.
 - BTC/USD falls back to NonKYC's BTC_USDT book instead of Neoxa's, and the
   day's median starts from NonKYC's hourly candles.
 

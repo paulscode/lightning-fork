@@ -116,12 +116,12 @@ type Config struct {
 	//
 	// The market for the BLAKE2b coin is thin and moves a few percent in
 	// minutes and tens of percent in a day, so the bridge follows it live
-	// (feed.go) and quotes nothing while it cannot be read: from Neoxa
-	// (neoxa) or from NonKYC (nonkyc), the other exchange then the second
-	// venue. A fixed rate
+	// (feed.go) and quotes nothing while it cannot be read: from Neoxa,
+	// with NonKYC as a second venue (neoxa), or from NonKYC alone
+	// (nonkyc). A fixed rate
 	// is for test networks, which have no market; on mainnet it is
 	// refused (lnd's validateBridgeConfig).
-	RateSource string `long:"ratesource" description:"Where the rate comes from. neoxa (the default) follows the market live: Neoxa's BTCB2_BTC order book read at the largest swap, cross-checked against its BTCB2_USDC book over a BTC/USD price, and NonKYC's BTCB2_USDT book as a second venue, each direction trading at the worse of the two for its payer. It quotes nothing while the market cannot be read or Neoxa's two books disagree. nonkyc follows the same market without needing Neoxa: NonKYC's BTCB2_BTC book, cross-checked against its BTCB2_USDT book over BTC/USD, with Neoxa's BTCB2_BTC book as the second venue while Neoxa answers and its own two books agree. NonKYC refuses many Tor exits, so a node reaching the world only through Tor cannot use it. fixed, on test networks only, trades at a rate you set (fixedrate, or lncli bridge setrate)."`
+	RateSource string `long:"ratesource" description:"Where the rate comes from. neoxa (the default) follows the market live: Neoxa's BTCB2_BTC order book read at the largest swap, cross-checked against its BTCB2_USDC book over a BTC/USD price, and NonKYC's BTCB2_USDT book as a second venue, each direction trading at the worse of the two for its payer. It quotes nothing while the market cannot be read or Neoxa's two books disagree. nonkyc follows the market without Neoxa: NonKYC's BTCB2_BTC book, cross-checked against its BTCB2_USDT book over BTC/USD; Neoxa is not read. NonKYC refuses many Tor exits, so a node reaching the world only through Tor cannot use it. fixed, on test networks only, trades at a rate you set (fixedrate, or lncli bridge setrate)."`
 
 	// FixedRate is what the bridge trades at with ratesource=fixed (test
 	// networks only),

@@ -15,8 +15,7 @@ import (
 )
 
 // newNonKYCMarket is the fake market with NonKYC's BTCB2_BTC book as well, at
-// 0.00602 bid and 0.00608 ask: inside Neoxa's, so that each direction trades
-// at Neoxa's while Neoxa is taken as the second venue.
+// 0.00602 bid and 0.00608 ask, and its BTCB2_USDT book the same over BTC/USD.
 func newNonKYCMarket(now time.Time) *market {
 	m := newMarket(now)
 	m.nonKYCDirect(0.00602, 0.00608)
@@ -57,8 +56,7 @@ func nonKYCFeed(t *testing.T, m *market) *feed {
 }
 
 // With ratesource=nonkyc and Neoxa gone, the bridge goes on quoting from
-// NonKYC's BTCB2_BTC book, each direction at its own side, and says it has no
-// second venue.
+// NonKYC's BTCB2_BTC book, each direction at its own side.
 func TestNonKYCQuotesWithoutNeoxa(t *testing.T) {
 	m := newNonKYCMarket(feedStart)
 	m.noNeoxa()
@@ -80,105 +78,11 @@ func TestNonKYCQuotesWithoutNeoxa(t *testing.T) {
 		t.Errorf("toBLAKE2b at %g (+%g), wanted the ask 0.00608", r,
 			extra)
 	}
-	if !hasNote(got, "prices on NonKYC alone") {
+	if hasNote(got, "second venue") || hasNote(got, "Neoxa") {
 		t.Errorf("notes %q", got.notes)
 	}
 	if cross := f.crossCheck(); !near(cross, 0.00605) {
 		t.Errorf("cross-check %g", cross)
-	}
-}
-
-// Neoxa answering and agreeing with itself is the second venue: each
-// direction trades at the worse of the two for its payer.
-func TestNonKYCTakesNeoxaAsTheSecondVenue(t *testing.T) {
-	m := newNonKYCMarket(feedStart)
-	f := nonKYCFeed(t, m)
-
-	f.read(context.Background())
-	got, err := f.quoteRate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if hasNote(got, "second venue") {
-		t.Errorf("notes %q", got.notes)
-	}
-	// Neoxa's bid 0.006 is under NonKYC's, its ask 0.00606 under too.
-	if r, _ := sideOf(t, got, false); !near(r, 0.006) {
-		t.Errorf("toSHA256 at %g, wanted Neoxa's bid 0.006", r)
-	}
-	if r, _ := sideOf(t, got, true); !near(r, 0.00608) {
-		t.Errorf("toBLAKE2b at %g, wanted NonKYC's ask 0.00608", r)
-	}
-}
-
-// Neoxa's two books apart is a Neoxa not taken, not a bridge stopped.
-func TestNonKYCLeavesOutANeoxaThatDisagreesWithItself(t *testing.T) {
-	m := newNonKYCMarket(feedStart)
-	// BTCB2_USDC over BTC/USD at 0.0066, 10% over its BTCB2_BTC book.
-	m.set(pairUSDC, 561, 566)
-	f := nonKYCFeed(t, m)
-
-	f.read(context.Background())
-	got, err := f.quoteRate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !hasNote(got, "Neoxa is not taken") ||
-		!hasNote(got, "prices on NonKYC alone") {
-
-		t.Errorf("notes %q", got.notes)
-	}
-	if r, _ := sideOf(t, got, false); !near(r, 0.00602) {
-		t.Errorf("toSHA256 at %g, wanted NonKYC's bid 0.00602", r)
-	}
-}
-
-// A Neoxa whose ticker has stopped is left out too.
-func TestNonKYCLeavesOutAStoppedNeoxa(t *testing.T) {
-	m := newNonKYCMarket(feedStart)
-	f := nonKYCFeed(t, m)
-	m.advance(10 * time.Minute)
-	// The ticker as it was ten minutes ago.
-	m.mu.Lock()
-	m.body[neoxaTickerURL+pairDirect] = fmt.Sprintf(`{"success":true,`+
-		`"pair":%q,"ticker":{"lastPrice":0.006,"bestBid":0.006,`+
-		`"bestAsk":0.00606,"computedAt":%d}}`, pairDirect,
-		feedStart.UnixMilli())
-	m.mu.Unlock()
-
-	f.read(context.Background())
-	got, err := f.quoteRate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !hasNote(got, "ticker has not changed") {
-		t.Errorf("notes %q", got.notes)
-	}
-	if r, _ := sideOf(t, got, false); !near(r, 0.00602) {
-		t.Errorf("toSHA256 at %g, wanted NonKYC's bid 0.00602", r)
-	}
-}
-
-// A sane Neoxa too far from NonKYC still holds back the direction that would
-// trade at the gap, as NonKYC does with ratesource=neoxa.
-func TestNonKYCVenueGapStopsADirection(t *testing.T) {
-	m := newNonKYCMarket(feedStart)
-	// Neoxa 6% under NonKYC, its two books together.
-	m.set(pairDirect, 0.00566, 0.0057)
-	m.ticker(pairDirect, 0.00568, 0.00566, 0.0057)
-	m.set(pairUSDC, 0.00566*fakeUSD, 0.0057*fakeUSD)
-	f := nonKYCFeed(t, m)
-
-	f.read(context.Background())
-	got, err := f.quoteRate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _, err = got.forSide(false)
-	if !errors.Is(err, rate.ErrDisagreement) ||
-		!strings.Contains(err.Error(), "NonKYC (0.00602) and Neoxa") {
-
-		t.Errorf("toSHA256 with the venues 6%% apart: %v", err)
 	}
 }
 
@@ -292,5 +196,65 @@ func TestNonKYCIsAMarketSource(t *testing.T) {
 	}
 	if followsMarket(RateSourceFixed) {
 		t.Error("a fixed rate follows the market")
+	}
+}
+
+// Neoxa is not read at all with ratesource=nonkyc: a closing Neoxa whose two
+// books agree with each other but trade 9% under NonKYC holds neither
+// direction back.
+func TestNonKYCIgnoresNeoxa(t *testing.T) {
+	m := newNonKYCMarket(feedStart)
+	m.set(pairDirect, 0.00546, 0.0055)
+	m.ticker(pairDirect, 0.00548, 0.00546, 0.0055)
+	m.set(pairUSDC, 0.00546*fakeUSD, 0.0055*fakeUSD)
+	f := nonKYCFeed(t, m)
+
+	f.read(context.Background())
+	got, err := f.quoteRate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := sideOf(t, got, false); !near(r, 0.00602) {
+		t.Errorf("toSHA256 at %g, wanted NonKYC's bid 0.00602", r)
+	}
+	if r, _ := sideOf(t, got, true); !near(r, 0.00608) {
+		t.Errorf("toBLAKE2b at %g, wanted NonKYC's ask 0.00608", r)
+	}
+	for _, url := range []string{
+		bookURL(pairDirect), bookURL(pairUSDC),
+		neoxaTickerURL + pairDirect, neoxaCandlesURL,
+	} {
+		if m.asked[url] != 0 {
+			t.Errorf("asked Neoxa for %s", url)
+		}
+	}
+}
+
+// A BTCB2_BTC book that stays exactly the same while NonKYC's own BTCB2_USDT
+// book moves is taken for one that stopped updating: the fee is widened.
+func TestNonKYCWidensForAStuckBook(t *testing.T) {
+	m := newNonKYCMarket(feedStart)
+	f := nonKYCFeed(t, m)
+	f.read(context.Background())
+
+	m.advance(stuckAfter / 2)
+	f.read(context.Background())
+	// The dollar book moves 1%, the BTC book does not.
+	m.nonKYC(0.00602*1.01*fakeUSD, 0.00608*1.01*fakeUSD)
+	m.advance(stuckAfter / 2)
+	f.read(context.Background())
+	m.advance(time.Minute)
+	f.read(context.Background())
+
+	got, err := f.quoteRate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasNote(got, "has not changed") {
+		t.Errorf("notes %q", got.notes)
+	}
+	if _, extra := sideOf(t, got, false); !near(extra, unverifiedSpread) {
+		t.Errorf("toSHA256 widened %g, wanted %g", extra,
+			unverifiedSpread)
 	}
 }

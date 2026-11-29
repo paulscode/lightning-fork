@@ -156,11 +156,9 @@ func (b *ratebook) last() (float64, time.Time) {
 // the same BTC/USD, is a second venue: another exchange, so that Neoxa alone
 // cannot be moved to move the price.
 //
-// With ratesource=nonkyc the two exchanges trade places, so that the bridge
-// does not depend on Neoxa: NonKYC's BTCB2_BTC book is priced from, its
-// BTCB2_USDT book over BTC/USD is the cross-check, and Neoxa's BTCB2_BTC book
-// is the second venue while Neoxa answers, its clock runs and its own two
-// books agree (see measureNonKYC).
+// With ratesource=nonkyc the bridge does not depend on Neoxa at all: NonKYC's
+// BTCB2_BTC book is priced from and its BTCB2_USDT book over BTC/USD is the
+// cross-check (see measureNonKYC).
 //
 // Every price is read from a book at the largest swap's size, the
 // volume-weighted price of trading that much against the side a direction
@@ -373,8 +371,9 @@ type poll struct {
 	at time.Time
 
 	// first is the BTCB2_BTC book priced from at the largest swap
-	// (Neoxa's, or NonKYC's with ratesource=nonkyc), and second the other
-	// venue's, zero when it was not read.
+	// (Neoxa's, or NonKYC's with ratesource=nonkyc), and second NonKYC's
+	// BTCB2_USDT book over BTC/USD with ratesource=neoxa, zero when it was
+	// not read and always with ratesource=nonkyc.
 	first, second depth
 
 	// mid is the middle of first: what the breaker and Status follow.
@@ -626,15 +625,19 @@ func (f *feed) fetchAll(ctx context.Context) sources {
 			*body, *err = f.fetch(ctx, url)
 		}()
 	}
+	get(nonKYCBookURL, &s.second, &s.nkErr)
+	if f.policy.source == RateSourceNonKYC {
+		// Neoxa is not read at all: see measureNonKYC.
+		get(nonKYCDirectURL, &s.nkDirect, &s.nkDirectErr)
+		wg.Wait()
+
+		return s
+	}
 	get(neoxaTickerURL+pairDirect, &s.ticker, &s.tickerErr)
 	get(fmt.Sprintf("%s%s?depth=%d", neoxaBookURL, pairDirect,
 		neoxaBookDepth), &s.book, &s.bookErr)
 	get(fmt.Sprintf("%s%s?depth=%d", neoxaBookURL, pairUSDC,
 		neoxaBookDepth), &s.usdc, &s.usdcErr)
-	get(nonKYCBookURL, &s.second, &s.nkErr)
-	if f.policy.source == RateSourceNonKYC {
-		get(nonKYCDirectURL, &s.nkDirect, &s.nkDirectErr)
-	}
 	wg.Wait()
 
 	return s
@@ -804,10 +807,12 @@ func (f *feed) reader(direct book) func(book) depth {
 // measureNonKYC is measure with ratesource=nonkyc. NonKYC's BTCB2_BTC book is
 // priced from and its BTCB2_USDT book over BTC/USD is the cross-check, as
 // Neoxa's two books are with ratesource=neoxa; a NonKYC book whose own time is
-// old stops the bridge, as Neoxa's stopped ticker and book do. Neoxa's
-// BTCB2_BTC book is the second venue only while it answers, its ticker runs
-// and its own two books agree: Neoxa gone, stopped or come apart leaves the
-// bridge pricing on NonKYC alone, and says so, rather than stopping it.
+// old stops the bridge, as Neoxa's stopped ticker and book do.
+//
+// Neoxa is not read at all, not even as a second venue: it is shutting down,
+// and a closing exchange can trade far from the market while its own two
+// books still agree with each other, which would hold both directions back
+// on the venue gap. Each direction trades at its own side of NonKYC's book.
 func (f *feed) measureNonKYC(ctx context.Context, src sources,
 	now time.Time) (poll, float64, error, bool) {
 
@@ -867,29 +872,13 @@ func (f *feed) measureNonKYC(ctx context.Context, src sources,
 		return poll{}, cross, err, true
 	}
 
-	second, err := f.neoxaSecond(src, read, usd, now)
-	switch {
-	case errors.Is(err, errFeedUnreadable):
-		log.Debugf("Bridge market rate: the second venue: %v", err)
-
-	case err != nil:
-		note(0, "Neoxa is not taken as the second venue: %v", err)
-
-	// A second venue whose book has not changed at all while NonKYC
-	// moved has probably stopped; it is left out rather than allowed
-	// to hold a direction back.
-	case f.stillFor(1, second, p.mid, now):
-		note(0, "Neoxa is not taken as the second venue: its %s "+
-			"book has not changed in %v while NonKYC's moved",
-			pairDirect, stuckAfter)
-
-	default:
-		p.second = second
-	}
-	if f.stillFor(0, p.first, p.second.mid(), now) {
+	// A book that has not changed at all while the same exchange's
+	// BTCB2_USDT book moved has probably stopped being updated.
+	if f.stillFor(0, p.first, cross, now) {
 		note(unverifiedSpread, "NonKYC's %s book has not changed in "+
-			"%v while Neoxa's moved; fee widened %.1f%%",
-			pairDirect, stuckAfter, unverifiedSpread*100)
+			"%v while its %s book moved; fee widened %.1f%%",
+			pairDirect, stuckAfter, pairNonKYC,
+			unverifiedSpread*100)
 	}
 
 	r, err := f.oracle.Update(now, []rate.Observation{{
@@ -902,54 +891,6 @@ func (f *feed) measureNonKYC(ctx context.Context, src sources,
 	p.volatility = r.Volatility
 
 	return p, cross, nil, false
-}
-
-// neoxaSecond is Neoxa's BTCB2_BTC book read for the second venue with
-// ratesource=nonkyc, or why it is not taken: errFeedUnreadable when Neoxa did
-// not answer with its books, otherwise what it answered that was wrong.
-func (f *feed) neoxaSecond(src sources, read func(book) depth, usd float64,
-	now time.Time) (depth, error) {
-
-	if src.bookErr != nil {
-		return depth{}, fmt.Errorf("%w: Neoxa's %s market: %v",
-			errFeedUnreadable, pairDirect, src.bookErr)
-	}
-	direct, err := parseNeoxaBook(src.book, pairDirect)
-	if err != nil {
-		return depth{}, err
-	}
-	d := read(direct)
-
-	// A ticker that does not answer or carries no time says nothing; one
-	// that has stopped is a market that may have.
-	computed, err := neoxaComputedAt(src.ticker, src.tickerErr, pairDirect)
-	if err == nil && !computed.IsZero() &&
-		now.Sub(computed) > tickerFrozenAfter {
-
-		return depth{}, fmt.Errorf("%w: its %s ticker has not "+
-			"changed since %s", rate.ErrStale, pairDirect,
-			computed.UTC().Format(time.RFC3339))
-	}
-
-	if src.usdcErr != nil {
-		return depth{}, fmt.Errorf("%w: Neoxa's %s market: %v",
-			errFeedUnreadable, pairUSDC, src.usdcErr)
-	}
-	usdc, err := parseNeoxaBook(src.usdc, pairUSDC)
-	if err != nil {
-		return depth{}, err
-	}
-	cross := read(usdc).scaled(usd).smallMid()
-	if gap := apart(d.smallMid(), cross); gap >
-		f.policy.rate.MaxDisagreement {
-
-		return depth{}, fmt.Errorf("%w: its %s market says %.8g; its "+
-			"%s market over BTC/USD says %.8g, %.1f%% apart",
-			rate.ErrDisagreement, pairDirect, d.smallMid(),
-			pairUSDC, cross, gap*100)
-	}
-
-	return d, nil
 }
 
 // stillFor reports whether venue i's book has stayed exactly d for stuckAfter
@@ -1520,10 +1461,7 @@ func (f *feed) quoteRate() (marketRate, error) {
 		volatility: newest.volatility, sources: 2,
 		notes: append([]string(nil), newest.notes...),
 	}
-	if second.bid <= 0 && f.policy.source == RateSourceNonKYC {
-		m.notes = append(m.notes, "the second venue (Neoxa) is not "+
-			"being read, so the bridge prices on NonKYC alone")
-	} else if second.bid <= 0 {
+	if second.bid <= 0 && f.policy.source != RateSourceNonKYC {
 		m.notes = append(m.notes, "the second venue (NonKYC) is not "+
 			"being read, so the bridge prices on Neoxa alone; "+
 			"NonKYC often refuses Tor exits")
