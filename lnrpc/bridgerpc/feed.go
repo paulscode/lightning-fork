@@ -156,6 +156,12 @@ func (b *ratebook) last() (float64, time.Time) {
 // the same BTC/USD, is a second venue: another exchange, so that Neoxa alone
 // cannot be moved to move the price.
 //
+// With ratesource=nonkyc the two exchanges trade places, so that the bridge
+// does not depend on Neoxa: NonKYC's BTCB2_BTC book is priced from, its
+// BTCB2_USDT book over BTC/USD is the cross-check, and Neoxa's BTCB2_BTC book
+// is the second venue while Neoxa answers, its clock runs and its own two
+// books agree (see measureNonKYC).
+//
 // Every price is read from a book at the largest swap's size, the
 // volume-weighted price of trading that much against the side a direction
 // trades against, rather than from a ticker's last trade and best orders: an
@@ -196,6 +202,16 @@ const (
 	nonKYCBookURL = "https://api.nonkyc.io/api/v2/market/orderbook?" +
 		"symbol=BTCB2/USDT&limit=100"
 	pairNonKYC = "BTCB2_USDT"
+
+	// With ratesource=nonkyc: the book priced from, BTC/USD's last
+	// fallback (see btcUSD), and the last day by the hour (see boot).
+	nonKYCDirectURL = "https://api.nonkyc.io/api/v2/market/orderbook?" +
+		"symbol=BTCB2/BTC&limit=100"
+	nonKYCBTCUSDTURL = "https://api.nonkyc.io/api/v2/market/orderbook?" +
+		"symbol=BTC/USDT&limit=20"
+	pairBTCUSDT      = "BTC_USDT"
+	nonKYCCandlesURL = "https://api.nonkyc.io/api/v2/market/candles?" +
+		"symbol=BTCB2/BTC&resolution=60&countBack=24&firstDataRequest=1"
 
 	// feedUserAgent is the one Tor Browser sends: the sources are read
 	// over Tor when the node uses it, and a name of its own would single
@@ -284,6 +300,10 @@ type fetchFunc func(ctx context.Context, url string) ([]byte, error)
 
 // feedPolicy is what the feed is told.
 type feedPolicy struct {
+	// source is the rate source: RateSourceNonKYC prices from NonKYC,
+	// anything else from Neoxa.
+	source string
+
 	// rate is the oracle's: freshness, cross-check, breaker.
 	rate rate.Policy
 
@@ -352,11 +372,12 @@ type feed struct {
 type poll struct {
 	at time.Time
 
-	// neoxa is Neoxa's BTCB2_BTC book at the largest swap, and second
-	// NonKYC's over BTC/USD, zero when it was not read.
-	neoxa, second depth
+	// first is the BTCB2_BTC book priced from at the largest swap
+	// (Neoxa's, or NonKYC's with ratesource=nonkyc), and second the other
+	// venue's, zero when it was not read.
+	first, second depth
 
-	// mid is the middle of Neoxa's: what the breaker and Status follow.
+	// mid is the middle of first: what the breaker and Status follow.
 	mid float64
 
 	// volatility is the oracle's measure at this reading.
@@ -385,6 +406,17 @@ type depth struct {
 
 func (d depth) mid() float64 {
 	return (d.bid + d.ask) / 2
+}
+
+// smallMid is the middle of the book read at the smallest swap: what books
+// are compared with each other on.
+func (d depth) smallMid() float64 {
+	return (d.smallBid + d.smallAsk) / 2
+}
+
+// apart is how far apart two prices are, as a fraction of the lower.
+func apart(a, b float64) float64 {
+	return math.Abs(a-b) / math.Min(a, b)
 }
 
 // scaled is the book in another unit, the price divided by per.
@@ -575,6 +607,11 @@ func (f *feed) read(ctx context.Context) {
 type sources struct {
 	ticker, book, usdc, second         []byte
 	tickerErr, bookErr, usdcErr, nkErr error
+
+	// nkDirect is NonKYC's BTCB2_BTC book, read with ratesource=nonkyc
+	// only.
+	nkDirect    []byte
+	nkDirectErr error
 }
 
 // fetchAll reads every per-reading source in parallel: over Tor each takes a
@@ -595,6 +632,9 @@ func (f *feed) fetchAll(ctx context.Context) sources {
 	get(fmt.Sprintf("%s%s?depth=%d", neoxaBookURL, pairUSDC,
 		neoxaBookDepth), &s.usdc, &s.usdcErr)
 	get(nonKYCBookURL, &s.second, &s.nkErr)
+	if f.policy.source == RateSourceNonKYC {
+		get(nonKYCDirectURL, &s.nkDirect, &s.nkDirectErr)
+	}
 	wg.Wait()
 
 	return s
@@ -604,6 +644,9 @@ func (f *feed) fetchAll(ctx context.Context) sources {
 func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 	now := f.now()
 	src := f.fetchAll(ctx)
+	if f.policy.source == RateSourceNonKYC {
+		return f.measureNonKYC(ctx, src, now)
+	}
 	p := poll{at: now}
 	note := func(extra float64, format string, args ...any) {
 		p.extra += extra
@@ -619,29 +662,9 @@ func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 		return poll{}, 0, err, false
 	}
 
-	// The largest swap in BLAKE2b coin, at the top of the book: the size
-	// every book is read at; and the smallest, the size they are compared
-	// with each other at.
-	top := (direct.bids[0].price + direct.asks[0].price) / 2
-	size := float64(f.policy.sizeMsat) / 1e11 / top
-	if !positive(size) {
-		// No largest swap: the top of the book.
-		size = 1e-12
-	}
-	small := float64(f.policy.minSizeMsat) / 1e11 / top
-	if !positive(small) {
-		small = 1e-12
-	}
-	small = math.Min(small, size)
-	read := func(b book) depth {
-		d := b.at(size)
-		d0 := b.at(small)
-		d.smallBid, d.smallAsk = d0.bid, d0.ask
-
-		return d
-	}
-	p.neoxa = read(direct)
-	p.mid = p.neoxa.mid()
+	read := f.reader(direct)
+	p.first = read(direct)
+	p.mid = p.first.mid()
 
 	usd, usdNote, err := f.btcUSD(ctx, now)
 	if err != nil {
@@ -667,7 +690,7 @@ func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 	// at the largest its depth alone would count as disagreement.
 	usdc0 := read(usdc).scaled(usd)
 	cross := (usdc0.smallBid + usdc0.smallAsk) / 2
-	direct0 := (p.neoxa.smallBid + p.neoxa.smallAsk) / 2
+	direct0 := (p.first.smallBid + p.first.smallAsk) / 2
 	if gap := math.Abs(direct0-cross) / math.Min(direct0, cross); gap >
 		f.policy.rate.MaxDisagreement {
 
@@ -696,7 +719,7 @@ func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 
 	// A book that has not changed at all while the other venue moved has
 	// probably stopped being updated, whatever its clock says.
-	if f.stillFor(0, p.neoxa, p.second.mid(), now) {
+	if f.stillFor(0, p.first, p.second.mid(), now) {
 		note(unverifiedSpread, "Neoxa's %s book has not changed in "+
 			"%v while NonKYC's moved; fee widened %.1f%%",
 			pairDirect, stuckAfter, unverifiedSpread*100)
@@ -751,6 +774,182 @@ func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 	p.volatility = r.Volatility
 
 	return p, cross, nil, false
+}
+
+// reader reads books at the largest swap in BLAKE2b coin, at the top of
+// direct, the book priced from: the size every book is read at; and at the
+// smallest, the size they are compared with each other at.
+func (f *feed) reader(direct book) func(book) depth {
+	top := (direct.bids[0].price + direct.asks[0].price) / 2
+	size := float64(f.policy.sizeMsat) / 1e11 / top
+	if !positive(size) {
+		// No largest swap: the top of the book.
+		size = 1e-12
+	}
+	small := float64(f.policy.minSizeMsat) / 1e11 / top
+	if !positive(small) {
+		small = 1e-12
+	}
+	small = math.Min(small, size)
+
+	return func(b book) depth {
+		d := b.at(size)
+		d0 := b.at(small)
+		d.smallBid, d.smallAsk = d0.bid, d0.ask
+
+		return d
+	}
+}
+
+// measureNonKYC is measure with ratesource=nonkyc. NonKYC's BTCB2_BTC book is
+// priced from and its BTCB2_USDT book over BTC/USD is the cross-check, as
+// Neoxa's two books are with ratesource=neoxa; a NonKYC book whose own time is
+// old stops the bridge, as Neoxa's stopped ticker and book do. Neoxa's
+// BTCB2_BTC book is the second venue only while it answers, its ticker runs
+// and its own two books agree: Neoxa gone, stopped or come apart leaves the
+// bridge pricing on NonKYC alone, and says so, rather than stopping it.
+func (f *feed) measureNonKYC(ctx context.Context, src sources,
+	now time.Time) (poll, float64, error, bool) {
+
+	p := poll{at: now}
+	note := func(extra float64, format string, args ...any) {
+		p.extra += extra
+		p.notes = append(p.notes, fmt.Sprintf(format, args...))
+	}
+	undated := func(pair string) {
+		note(unverifiedSpread, "NonKYC's %s book carries no time to "+
+			"confirm it is current; fee widened %.1f%%", pair,
+			unverifiedSpread*100)
+	}
+
+	direct, err := nonKYCBookOf(src.nkDirect, src.nkDirectErr, now,
+		pairDirect)
+	if err != nil {
+		return poll{}, 0, err, errors.Is(err, rate.ErrStale)
+	}
+	if direct.at0.IsZero() {
+		undated(pairDirect)
+	}
+	read := f.reader(direct)
+	p.first = read(direct)
+	p.mid = p.first.mid()
+
+	usd, usdNote, err := f.btcUSD(ctx, now)
+	if err != nil {
+		return poll{}, 0, fmt.Errorf("the cross-check: %w", err),
+			errors.Is(err, rate.ErrStale)
+	}
+	if usdNote != "" {
+		note(unverifiedSpread, "%s; fee widened %.1f%%", usdNote,
+			unverifiedSpread*100)
+	}
+
+	usdt, err := f.nonKYC(src.second, src.nkErr, now)
+	if err != nil {
+		return poll{}, 0, fmt.Errorf("the cross-check: %w", err),
+			errors.Is(err, rate.ErrStale)
+	}
+	if usdt.at0.IsZero() {
+		undated(pairNonKYC)
+	}
+	// Compared at the smallest swap, as Neoxa's two books are.
+	cross := read(usdt).scaled(usd).smallMid()
+	direct0 := p.first.smallMid()
+	if gap := apart(direct0, cross); gap >
+		f.policy.rate.MaxDisagreement {
+
+		err := fmt.Errorf("%w: NonKYC's %s market says %.8g; its %s "+
+			"market over BTC/USD says %.8g, %.1f%% apart, more "+
+			"than the %.1f%% allowed", rate.ErrDisagreement,
+			pairDirect, direct0, pairNonKYC, cross, gap*100,
+			f.policy.rate.MaxDisagreement*100)
+
+		return poll{}, cross, err, true
+	}
+
+	second, err := f.neoxaSecond(src, read, usd, now)
+	switch {
+	case errors.Is(err, errFeedUnreadable):
+		log.Debugf("Bridge market rate: the second venue: %v", err)
+
+	case err != nil:
+		note(0, "Neoxa is not taken as the second venue: %v", err)
+
+	// A second venue whose book has not changed at all while NonKYC
+	// moved has probably stopped; it is left out rather than allowed
+	// to hold a direction back.
+	case f.stillFor(1, second, p.mid, now):
+		note(0, "Neoxa is not taken as the second venue: its %s "+
+			"book has not changed in %v while NonKYC's moved",
+			pairDirect, stuckAfter)
+
+	default:
+		p.second = second
+	}
+	if f.stillFor(0, p.first, p.second.mid(), now) {
+		note(unverifiedSpread, "NonKYC's %s book has not changed in "+
+			"%v while Neoxa's moved; fee widened %.1f%%",
+			pairDirect, stuckAfter, unverifiedSpread*100)
+	}
+
+	r, err := f.oracle.Update(now, []rate.Observation{{
+		Source: "nonkyc " + pairDirect, OutgoingPerIncoming: p.mid,
+		At: now,
+	}})
+	if err != nil {
+		return poll{}, cross, err, true
+	}
+	p.volatility = r.Volatility
+
+	return p, cross, nil, false
+}
+
+// neoxaSecond is Neoxa's BTCB2_BTC book read for the second venue with
+// ratesource=nonkyc, or why it is not taken: errFeedUnreadable when Neoxa did
+// not answer with its books, otherwise what it answered that was wrong.
+func (f *feed) neoxaSecond(src sources, read func(book) depth, usd float64,
+	now time.Time) (depth, error) {
+
+	if src.bookErr != nil {
+		return depth{}, fmt.Errorf("%w: Neoxa's %s market: %v",
+			errFeedUnreadable, pairDirect, src.bookErr)
+	}
+	direct, err := parseNeoxaBook(src.book, pairDirect)
+	if err != nil {
+		return depth{}, err
+	}
+	d := read(direct)
+
+	// A ticker that does not answer or carries no time says nothing; one
+	// that has stopped is a market that may have.
+	computed, err := neoxaComputedAt(src.ticker, src.tickerErr, pairDirect)
+	if err == nil && !computed.IsZero() &&
+		now.Sub(computed) > tickerFrozenAfter {
+
+		return depth{}, fmt.Errorf("%w: its %s ticker has not "+
+			"changed since %s", rate.ErrStale, pairDirect,
+			computed.UTC().Format(time.RFC3339))
+	}
+
+	if src.usdcErr != nil {
+		return depth{}, fmt.Errorf("%w: Neoxa's %s market: %v",
+			errFeedUnreadable, pairUSDC, src.usdcErr)
+	}
+	usdc, err := parseNeoxaBook(src.usdc, pairUSDC)
+	if err != nil {
+		return depth{}, err
+	}
+	cross := read(usdc).scaled(usd).smallMid()
+	if gap := apart(d.smallMid(), cross); gap >
+		f.policy.rate.MaxDisagreement {
+
+		return depth{}, fmt.Errorf("%w: its %s market says %.8g; its "+
+			"%s market over BTC/USD says %.8g, %.1f%% apart",
+			rate.ErrDisagreement, pairDirect, d.smallMid(),
+			pairUSDC, cross, gap*100)
+	}
+
+	return d, nil
 }
 
 // stillFor reports whether venue i's book has stayed exactly d for stuckAfter
@@ -925,30 +1124,40 @@ type nonKYCBook struct {
 // own time is old is not read: that venue has stopped, and the bridge prices
 // without it.
 func (f *feed) nonKYC(raw []byte, err error, now time.Time) (book, error) {
+	return nonKYCBookOf(raw, err, now, pairNonKYC)
+}
+
+// nonKYCBookOf reads one of NonKYC's books, pair written as the feed writes
+// it (BTCB2_BTC) and NonKYC as BTCB2/BTC. A book whose own time is old is
+// rate.ErrStale.
+func nonKYCBookOf(raw []byte, err error, now time.Time,
+	pair string) (book, error) {
+
 	if err != nil {
 		return book{}, fmt.Errorf("%w: NonKYC's %s market: %v",
-			errFeedUnreadable, pairNonKYC, err)
+			errFeedUnreadable, pair, err)
 	}
 
+	symbol := strings.Replace(pair, "_", "/", 1)
 	var nb nonKYCBook
 	if err := json.Unmarshal(raw, &nb); err != nil ||
-		(nb.Symbol != "" && nb.Symbol != "BTCB2/USDT") {
+		(nb.Symbol != "" && nb.Symbol != symbol) {
 
 		return book{}, fmt.Errorf("%w: NonKYC's %s market answered "+
 			"with something other than its book", errFeedUnreadable,
-			pairNonKYC)
+			pair)
 	}
-	b, ok := sides("NonKYC's "+pairNonKYC, nb.Bids, nb.Asks)
+	b, ok := sides("NonKYC's "+pair, nb.Bids, nb.Asks)
 	if !ok {
 		return book{}, fmt.Errorf("%w: NonKYC's %s market has no "+
-			"usable book", errFeedUnreadable, pairNonKYC)
+			"usable book", errFeedUnreadable, pair)
 	}
 	if nb.Timestamp > 0 {
 		b.at0 = time.UnixMilli(nb.Timestamp)
 		if now.Sub(b.at0) > tickerFrozenAfter {
 			return book{}, fmt.Errorf("%w: NonKYC's %s book has "+
 				"not changed since %s", rate.ErrStale,
-				pairNonKYC, b.at0.UTC().Format(time.RFC3339))
+				pair, b.at0.UTC().Format(time.RFC3339))
 		}
 	}
 
@@ -1040,7 +1249,8 @@ func (f *feed) tickerPrice(ctx context.Context, pair string,
 // does not answer; either one's answer is used for btcUSDMaxAge. Only when
 // both have failed for that long is Neoxa's own BTC_USDC book used, which
 // the note says, for the fee to be widened: the same exchange then prices
-// both sides of the cross-check, which is less of one.
+// both sides of the cross-check, which is less of one. With ratesource=nonkyc
+// that is NonKYC's BTC_USDT book instead.
 func (f *feed) btcUSD(ctx context.Context, now time.Time) (float64, string,
 	error) {
 
@@ -1057,6 +1267,19 @@ func (f *feed) btcUSD(ctx context.Context, now time.Time) (float64, string,
 	}
 	if positive(f.usd.value) && now.Sub(f.usd.at) <= btcUSDMaxAge {
 		return f.usd.value, "", nil
+	}
+
+	// With ratesource=nonkyc, the exchange priced from, not Neoxa.
+	if f.policy.source == RateSourceNonKYC {
+		raw, err := f.fetch(ctx, nonKYCBTCUSDTURL)
+		b, err := nonKYCBookOf(raw, err, now, pairBTCUSDT)
+		if err != nil {
+			return 0, "", err
+		}
+
+		return (b.bids[0].price + b.asks[0].price) / 2, "BTC/USD is " +
+			"NonKYC's own " + pairBTCUSDT + " market: CoinGecko " +
+			"and mempool.space could not be read", nil
 	}
 
 	v, err := f.tickerPrice(ctx, pairBTCUSDC, now)
@@ -1125,20 +1348,18 @@ func (f *feed) boot(ctx context.Context) {
 	}
 	f.bootTried = now
 
-	raw, err := f.fetch(ctx, neoxaCandlesURL)
+	url, parse := neoxaCandlesURL, neoxaCandles
+	if f.policy.source == RateSourceNonKYC {
+		url, parse = nonKYCCandlesURL, nonKYCCandles
+	}
+	raw, err := f.fetch(ctx, url)
 	if err != nil {
 		log.Debugf("Bridge market rate: the day's candles: %v", err)
 
 		return
 	}
-	var c struct {
-		Success bool `json:"success"`
-		Candles []struct {
-			Time  int64   `json:"time"`
-			Close float64 `json:"close"`
-		} `json:"candles"`
-	}
-	if json.Unmarshal(raw, &c) != nil || !c.Success {
+	candles, ok := parse(raw)
+	if !ok {
 		log.Debugf("Bridge market rate: the day's candles answered " +
 			"with something else")
 
@@ -1146,16 +1367,14 @@ func (f *feed) boot(ctx context.Context) {
 	}
 
 	var past []rate.Reading
-	for _, k := range c.Candles {
-		at := time.Unix(k.Time, 0)
-		if !positive(k.Close) || now.Sub(at) > anchorWindow ||
-			at.After(now) {
+	for _, k := range candles {
+		at := k.At
+		if !positive(k.OutgoingPerIncoming) ||
+			now.Sub(at) > anchorWindow || at.After(now) {
 
 			continue
 		}
-		past = append(past, rate.Reading{
-			OutgoingPerIncoming: k.Close, At: at,
-		})
+		past = append(past, k)
 	}
 	sort.Slice(past, func(i, j int) bool {
 		return past[i].At.Before(past[j].At)
@@ -1176,6 +1395,51 @@ func (f *feed) boot(ctx context.Context) {
 	}
 	f.anchor = append(keep, f.anchor...)
 	f.booted = true
+}
+
+// neoxaCandles reads Neoxa's hourly candles as their closes, times in seconds.
+func neoxaCandles(raw []byte) ([]rate.Reading, bool) {
+	var c struct {
+		Success bool `json:"success"`
+		Candles []struct {
+			Time  int64   `json:"time"`
+			Close float64 `json:"close"`
+		} `json:"candles"`
+	}
+	if json.Unmarshal(raw, &c) != nil || !c.Success {
+		return nil, false
+	}
+	out := make([]rate.Reading, 0, len(c.Candles))
+	for _, k := range c.Candles {
+		out = append(out, rate.Reading{
+			OutgoingPerIncoming: k.Close, At: time.Unix(k.Time, 0),
+		})
+	}
+
+	return out, true
+}
+
+// nonKYCCandles reads NonKYC's hourly bars as their closes, times in
+// milliseconds.
+func nonKYCCandles(raw []byte) ([]rate.Reading, bool) {
+	var c struct {
+		Bars []struct {
+			Time  int64   `json:"time"`
+			Close float64 `json:"close"`
+		} `json:"bars"`
+	}
+	if json.Unmarshal(raw, &c) != nil || c.Bars == nil {
+		return nil, false
+	}
+	out := make([]rate.Reading, 0, len(c.Bars))
+	for _, k := range c.Bars {
+		out = append(out, rate.Reading{
+			OutgoingPerIncoming: k.Close,
+			At:                  time.UnixMilli(k.Time),
+		})
+	}
+
+	return out, true
 }
 
 func positive(v float64) bool {
@@ -1224,14 +1488,14 @@ func (f *feed) quoteRate() (marketRate, error) {
 
 		return median(recent)
 	}
-	neoxa := depth{
-		bid:      of(func(p poll) float64 { return p.neoxa.bid }),
-		ask:      of(func(p poll) float64 { return p.neoxa.ask }),
-		bidShort: newest.neoxa.bidShort,
-		askShort: newest.neoxa.askShort,
+	first := depth{
+		bid:      of(func(p poll) float64 { return p.first.bid }),
+		ask:      of(func(p poll) float64 { return p.first.ask }),
+		bidShort: newest.first.bidShort,
+		askShort: newest.first.askShort,
 	}
-	neoxa.smallBid = of(func(p poll) float64 { return p.neoxa.smallBid })
-	neoxa.smallAsk = of(func(p poll) float64 { return p.neoxa.smallAsk })
+	first.smallBid = of(func(p poll) float64 { return p.first.smallBid })
+	first.smallAsk = of(func(p poll) float64 { return p.first.smallAsk })
 	second := depth{
 		bid: of(func(p poll) float64 { return p.second.bid }),
 		ask: of(func(p poll) float64 { return p.second.ask }),
@@ -1256,7 +1520,10 @@ func (f *feed) quoteRate() (marketRate, error) {
 		volatility: newest.volatility, sources: 2,
 		notes: append([]string(nil), newest.notes...),
 	}
-	if second.bid <= 0 {
+	if second.bid <= 0 && f.policy.source == RateSourceNonKYC {
+		m.notes = append(m.notes, "the second venue (Neoxa) is not "+
+			"being read, so the bridge prices on NonKYC alone")
+	} else if second.bid <= 0 {
 		m.notes = append(m.notes, "the second venue (NonKYC) is not "+
 			"being read, so the bridge prices on Neoxa alone; "+
 			"NonKYC often refuses Tor exits")
@@ -1269,16 +1536,16 @@ func (f *feed) quoteRate() (marketRate, error) {
 	}
 
 	var notes []string
-	m.toSHA256, notes = f.side(false, neoxa, second, anchor, newest.extra)
+	m.toSHA256, notes = f.side(false, first, second, anchor, newest.extra)
 	m.notes = append(m.notes, notes...)
-	m.toBLAKE2b, notes = f.side(true, neoxa, second, anchor, newest.extra)
+	m.toBLAKE2b, notes = f.side(true, first, second, anchor, newest.extra)
 	m.notes = append(m.notes, notes...)
 
 	// What each direction would trade at on the newest reading alone,
 	// for the check before paying (see forCheck).
-	m.toSHA256.latest, _, _ = worseVenue(false, newest.neoxa,
+	m.toSHA256.latest, _, _ = worseVenue(false, newest.first,
 		newest.second)
-	m.toBLAKE2b.latest, _, _ = worseVenue(true, newest.neoxa,
+	m.toBLAKE2b.latest, _, _ = worseVenue(true, newest.first,
 		newest.second)
 
 	return m, nil
@@ -1300,32 +1567,38 @@ func (f *feed) quoteRate() (marketRate, error) {
 // past driftBand; past driftMax that direction quotes nothing. The other
 // direction sells at the moved price, which is the payer's risk, not the
 // bridge's.
-func (f *feed) side(invert bool, neoxa, second depth, anchor,
+func (f *feed) side(invert bool, first, second depth, anchor,
 	extra float64) (sideRate, []string) {
 
 	name := "toSHA256"
 	if invert {
 		name = "toBLAKE2b"
 	}
+	firstName, secondName := f.venues()
 
-	at, other := neoxa.smallBid, second.smallBid
+	at, other := first.smallBid, second.smallBid
 	if invert {
-		at, other = neoxa.smallAsk, second.smallAsk
+		at, other = first.smallAsk, second.smallAsk
 	}
 	if at > 0 && other > 0 {
 		if gap := math.Abs(at-other) / math.Min(at, other); gap >
 			f.policy.maxVenueGap {
 
 			err := fmt.Errorf("%w: %s quotes nothing while "+
-				"Neoxa (%.8g) and NonKYC (%.8g) are %.1f%% "+
+				"%s (%.8g) and %s (%.8g) are %.1f%% "+
 				"apart, more than the %.1f%% allowed",
-				rate.ErrDisagreement, name, at, other,
-				gap*100, f.policy.maxVenueGap*100)
+				rate.ErrDisagreement, name, firstName, at,
+				secondName, other, gap*100,
+				f.policy.maxVenueGap*100)
 
 			return sideRate{err: err}, nil
 		}
 	}
-	pick, short, venue := worseVenue(invert, neoxa, second)
+	pick, short, fromSecond := worseVenue(invert, first, second)
+	venue := firstName
+	if fromSecond {
+		venue = secondName
+	}
 
 	var notes []string
 	if short > 0 {
@@ -1370,24 +1643,33 @@ func (f *feed) side(invert bool, neoxa, second depth, anchor,
 // worseVenue is the side of the two books a direction trades against and
 // which is worse for its payer (see forSide): the lower bid for toSHA256
 // (invert false), the higher ask for toBLAKE2b; and the fraction of the
-// largest swap that side could not fill, and the venue's name. A second
-// book not read (zero) is not taken.
-func worseVenue(invert bool, neoxa, second depth) (float64, float64,
-	string) {
+// largest swap that side could not fill, and whether it is the second
+// venue's. A second book not read (zero) is not taken.
+func worseVenue(invert bool, first, second depth) (float64, float64,
+	bool) {
 
-	pick, short := neoxa.bid, neoxa.bidShort
+	pick, short := first.bid, first.bidShort
 	other, otherShort := second.bid, second.bidShort
 	if invert {
-		pick, short = neoxa.ask, neoxa.askShort
+		pick, short = first.ask, first.askShort
 		other, otherShort = second.ask, second.askShort
 	}
 	if other > 0 && ((!invert && other < pick) ||
 		(invert && other > pick)) {
 
-		return other, otherShort, "NonKYC"
+		return other, otherShort, true
 	}
 
-	return pick, short, "Neoxa"
+	return pick, short, false
+}
+
+// venues is the names of the venue priced from and of the second venue.
+func (f *feed) venues() (string, string) {
+	if f.policy.source == RateSourceNonKYC {
+		return "NonKYC", "Neoxa"
+	}
+
+	return "Neoxa", "NonKYC"
 }
 
 // anchorOf is the median of the day's readings, or zero with too few to

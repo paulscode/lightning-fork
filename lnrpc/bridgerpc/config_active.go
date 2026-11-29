@@ -116,10 +116,12 @@ type Config struct {
 	//
 	// The market for the BLAKE2b coin is thin and moves a few percent in
 	// minutes and tens of percent in a day, so the bridge follows it live
-	// (feed.go) and quotes nothing while it cannot be read. A fixed rate
+	// (feed.go) and quotes nothing while it cannot be read: from Neoxa
+	// (neoxa) or from NonKYC (nonkyc), the other exchange then the second
+	// venue. A fixed rate
 	// is for test networks, which have no market; on mainnet it is
 	// refused (lnd's validateBridgeConfig).
-	RateSource string `long:"ratesource" description:"Where the rate comes from. neoxa (the default) follows the market live: Neoxa's BTCB2_BTC order book read at the largest swap, cross-checked against its BTCB2_USDC book over a BTC/USD price, and NonKYC's BTCB2_USDT book as a second venue, each direction trading at the worse of the two for its payer. It quotes nothing while the market cannot be read or Neoxa's two books disagree. fixed, on test networks only, trades at a rate you set (fixedrate, or lncli bridge setrate)."`
+	RateSource string `long:"ratesource" description:"Where the rate comes from. neoxa (the default) follows the market live: Neoxa's BTCB2_BTC order book read at the largest swap, cross-checked against its BTCB2_USDC book over a BTC/USD price, and NonKYC's BTCB2_USDT book as a second venue, each direction trading at the worse of the two for its payer. It quotes nothing while the market cannot be read or Neoxa's two books disagree. nonkyc follows the same market without needing Neoxa: NonKYC's BTCB2_BTC book, cross-checked against its BTCB2_USDT book over BTC/USD, with Neoxa's BTCB2_BTC book as the second venue while Neoxa answers and its own two books agree. NonKYC refuses many Tor exits, so a node reaching the world only through Tor cannot use it. fixed, on test networks only, trades at a rate you set (fixedrate, or lncli bridge setrate)."`
 
 	// FixedRate is what the bridge trades at with ratesource=fixed (test
 	// networks only),
@@ -247,9 +249,16 @@ const DefaultRateMaxAge = time.Hour
 
 // The rate sources.
 const (
-	RateSourceNeoxa = "neoxa"
-	RateSourceFixed = "fixed"
+	RateSourceNeoxa  = "neoxa"
+	RateSourceNonKYC = "nonkyc"
+	RateSourceFixed  = "fixed"
 )
+
+// followsMarket reports whether a rate source reads the market (feed.go)
+// rather than trading at the operator's own rate.
+func followsMarket(source string) bool {
+	return source == RateSourceNeoxa || source == RateSourceNonKYC
+}
 
 // DefaultFee is the fee each direction charges when the operator names none.
 //
@@ -511,7 +520,8 @@ func (c *Config) resolve() resolved {
 	}
 
 	r.market = feedPolicy{
-		rate: r.rate, sizeMsat: r.quote.MaxSwapMsat,
+		source: r.rateSource,
+		rate:   r.rate, sizeMsat: r.quote.MaxSwapMsat,
 		minSizeMsat: r.quote.MinSwapMsat,
 		maxVenueGap: orDefault(c.MaxVenueGap, DefaultMaxVenueGap),
 		driftBand:   orDefault(c.DriftBand, DefaultDriftBand),
@@ -678,11 +688,11 @@ func (c *Config) Validate() error {
 		}
 	}
 	switch c.RateSource {
-	case "", RateSourceNeoxa, RateSourceFixed:
+	case "", RateSourceNeoxa, RateSourceNonKYC, RateSourceFixed:
 	default:
 		return fmt.Errorf("%w: bridgerpc.ratesource is %q; it takes "+
-			"%s or %s", ErrConfig, c.RateSource, RateSourceNeoxa,
-			RateSourceFixed)
+			"%s, %s or %s", ErrConfig, c.RateSource,
+			RateSourceNeoxa, RateSourceNonKYC, RateSourceFixed)
 	}
 	if c.Spread >= maxSpread {
 		// Far more likely to be a unit mistake than an intention. The

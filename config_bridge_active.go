@@ -56,7 +56,7 @@ func validateBridgeConfig(cfg *Config, networkDir string) error {
 		return fmt.Errorf("%w: bridgerpc.ratesource=fixed is for test "+
 			"networks without a market; on mainnet the bridge "+
 			"trades at the market's rate (leave ratesource out, or "+
-			"set it to neoxa)", bridgerpc.ErrConfig)
+			"set it to neoxa or nonkyc)", bridgerpc.ErrConfig)
 	}
 
 	if err := bridgeChainBackendCheck(cfg); err != nil {

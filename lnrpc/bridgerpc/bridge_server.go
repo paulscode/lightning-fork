@@ -160,10 +160,10 @@ type Server struct {
 	// (bridgerpc.sha256.supervised), and is nil otherwise.
 	sup *supervisor
 
-	// market follows the market's rate with bridgerpc.ratesource=neoxa,
-	// and is nil otherwise. It outlives the services built on it, so a
-	// rebuild keeps the readings the median and the breaker need. Started
-	// by Start, ended with quit.
+	// market follows the market's rate with bridgerpc.ratesource=neoxa
+	// or nonkyc, and is nil otherwise. It outlives the services built on
+	// it, so a rebuild keeps the readings the median and the breaker need.
+	// Started by Start, ended with quit.
 	market *feed
 
 	// draining is set by Start when the bridge is off with swaps
@@ -332,7 +332,7 @@ func (s *Server) Start() error {
 // A reading that arrives while toBLAKE2b is held for want of a rate brings it
 // up, as SetRate does with a fixed one.
 func (s *Server) startMarket() {
-	if s.cfg.resolve().rateSource != RateSourceNeoxa {
+	if !followsMarket(s.cfg.resolve().rateSource) {
 		return
 	}
 
@@ -1536,10 +1536,10 @@ func (s *Server) SetRate(_ context.Context, req *SetRateRequest) (
 	if !s.cfg.Enabled && !s.draining {
 		return nil, errDisabled()
 	}
-	if s.cfg.resolve().rateSource != RateSourceFixed {
+	if src := s.cfg.resolve().rateSource; src != RateSourceFixed {
 		return nil, coded(codes.FailedPrecondition, "rate_from_market",
-			"this bridge trades at the market's rate, read live from "+
-				"Neoxa (bridgerpc.ratesource=neoxa); to post your "+
+			"this bridge trades at the market's rate, read live "+
+				"(bridgerpc.ratesource="+src+"); to post your "+
 				"own, set bridgerpc.ratesource=fixed")
 	}
 

@@ -205,6 +205,26 @@ through Tor when this node uses Tor:
   the market moved against the bridge by more than half the quote's fee since
   it was quoted, the payment is given back instead of paid out.
 
+### Without Neoxa
+
+With `bridgerpc.ratesource=nonkyc` the two exchanges trade places, so that
+the bridge keeps quoting if Neoxa stops or goes away:
+
+- The price is read from NonKYC's BTCB2_BTC book, and the cross-check is its
+  BTCB2_USDT book over BTC/USD, with the same 5% limit.
+- A NonKYC book whose own time is more than five minutes old stops quoting.
+- Neoxa's BTCB2_BTC book is the second venue only while Neoxa answers, its
+  ticker is current, its BTCB2_BTC and BTCB2_USDC books agree within 5%, and
+  its book has not sat unchanged for ten minutes while NonKYC's moved.
+  Otherwise the bridge prices on NonKYC alone and says why in `rate_notes`.
+  A Neoxa that passes these checks but is more than `bridgerpc.maxvenuegap`
+  away from NonKYC still stops the direction that would trade at the gap.
+- BTC/USD falls back to NonKYC's BTC_USDT book instead of Neoxa's, and the
+  day's median starts from NonKYC's hourly candles.
+
+NonKYC refuses many Tor exits, so this source needs a node that reaches
+clearnet directly (for example with `tor.skip-proxy-for-clearnet-targets`).
+
 `lncli bridge status` shows the rate (the middle of Neoxa's book), the
 cross-check (`rate_cross_check`), the market's movement (`rate_volatility`),
 what widened the fee or is missing from the reading (`rate_notes`) and, when a
