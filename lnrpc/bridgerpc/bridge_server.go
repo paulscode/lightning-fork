@@ -1500,7 +1500,7 @@ func rateRefusal(err error) string {
 		return "no rate yet: reading the market"
 
 	case errors.Is(err, rate.ErrDisagreement):
-		return "quoting nothing while the market's two readings " +
+		return "quoting nothing while the market's readings " +
 			"disagree: " + err.Error()
 
 	case errors.Is(err, rate.ErrBroken):

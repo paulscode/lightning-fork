@@ -162,8 +162,11 @@ Tor when this node uses Tor:
 - **The outside bound** is CoinCodex's price for the coin (BTCB21 there, shown
   as XBT), asked every five minutes, over the same BTC/USD price. CoinCodex
   has no book to trade at, but if NonKYC's price is more than 10% from it,
-  nothing is quoted. If CoinCodex cannot be read, the fee is widened by 0.5%
-  and `rate_notes` says so.
+  nothing is quoted. If CoinCodex has not answered for fifteen minutes, or its
+  price is more than an hour old, the fee is widened by 0.5% instead and
+  `rate_notes` says so. CoinCodex's price comes mostly from NonKYC's own
+  trades, a few minutes late, so this catches a broken or stale reading more
+  than a market moved on purpose.
 - **A second exchange,** once one lists BTCB2 with a usable book, is read
   beside NonKYC. Each direction then trades at whichever exchange is worse for
   its payer, so pushing BLAKE2b coin up or down on one exchange gains nothing

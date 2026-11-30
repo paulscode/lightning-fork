@@ -1086,23 +1086,37 @@ func TestCoinCodexBoundsThePrice(t *testing.T) {
 		}
 	}
 
-	// A price read is used for an hour of its own time, while CoinCodex
-	// does not answer again.
+	// A price read is the bound for three tries while CoinCodex does not
+	// answer again; then the fee widens instead.
 	m = newMarket(feedStart)
 	f = testFeed(t, m)
 	f.read(context.Background())
 	m.coinCodex(0)
-	m.advance(50 * time.Minute)
+	m.advance(14 * time.Minute)
 	f.read(context.Background())
 	got, _ = f.quoteRate()
 	if hasNote(got, "CoinCodex") {
-		t.Errorf("after 50 minutes: notes %q", got.notes)
+		t.Errorf("after 14 minutes: notes %q", got.notes)
 	}
-	m.advance(15 * time.Minute)
+	m.advance(2 * time.Minute)
 	f.read(context.Background())
 	got, _ = f.quoteRate()
 	if !hasNote(got, "CoinCodex's price could not be read") {
-		t.Errorf("after 65 minutes: notes %q", got.notes)
+		t.Errorf("after 16 minutes: notes %q", got.notes)
+	}
+
+	// One answering again with a price an hour old is not read either.
+	m = newMarket(feedStart)
+	f = testFeed(t, m)
+	m.mu.Lock()
+	m.body[coinCodexURL] = `{"slug":"bitcoin-blake2b",` +
+		`"last_price_usd":512.55,"last_update":"` +
+		feedStart.Add(-61*time.Minute).Format(time.DateTime) + `"}`
+	m.mu.Unlock()
+	f.read(context.Background())
+	got, _ = f.quoteRate()
+	if !hasNote(got, "CoinCodex's price could not be read") {
+		t.Errorf("an hour-old price: notes %q", got.notes)
 	}
 }
 
@@ -1136,6 +1150,23 @@ func TestOneVenue(t *testing.T) {
 	if m.asked[venueBURL] != 0 {
 		t.Errorf("asked the second venue")
 	}
+
+	// NonKYC's market not answering widens the fee once, with nothing
+	// about a second venue.
+	m.fail(nonKYCMarketURL + pairDirect)
+	m.advance(30 * time.Second)
+	f.read(context.Background())
+	got, err = f.quoteRate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, extra := sideOf(t, got, false); !near(extra, unverifiedSpread) {
+		t.Errorf("widened %g, wanted %g", extra, unverifiedSpread)
+	}
+	if hasNote(got, "second venue") {
+		t.Errorf("notes %q", got.notes)
+	}
+	m.ticker(pairDirect, 0.006, 0.006, 0.00606)
 
 	// The BTC book stays put while the dollar book drifts up 1% over ten
 	// minutes.

@@ -255,11 +255,11 @@ const (
 	// anyone watching a stale price to trade against.
 	smoothWindow = 100 * time.Second
 
-	// tickerFrozenAfter is how old a venue's own timestamp on a book or a
+	// stampMaxAge is how old a venue's own timestamp on a book or a
 	// market may be. NonKYC stamps a book with the time it answered: one
 	// minutes old is an old copy, whatever the request says. Generous,
 	// because it compares the venue's clock with this node's.
-	tickerFrozenAfter = 5 * time.Minute
+	stampMaxAge = 5 * time.Minute
 
 	// btcUSDInterval is how often BTC/USD is asked for. It moves slowly
 	// beside BTCB2, and it is only the cross-check's and the second
@@ -275,6 +275,12 @@ const (
 	// every few minutes.
 	coinCodexInterval = 5 * time.Minute
 	coinCodexMaxAge   = time.Hour
+
+	// coinCodexKeep is how long a price CoinCodex gave is used as the
+	// bound while it does not answer again: three tries. A bound kept
+	// longer would refuse a market that moved slowly since, where
+	// CoinCodex not answering at all only widens the fee.
+	coinCodexKeep = 3 * coinCodexInterval
 
 	// coinCodexMaxGap is how far NonKYC's price may be from CoinCodex's,
 	// as a fraction, before nothing is quoted. Wide: CoinCodex follows
@@ -376,6 +382,7 @@ type feed struct {
 	usd       usdReading
 	usdTried  time.Time
 	cc        usdReading
+	ccRead    time.Time
 	ccTried   time.Time
 	booted    bool
 	bootTried time.Time
@@ -669,6 +676,7 @@ func (f *feed) fetchAll(ctx context.Context, now time.Time) sources {
 				err)
 		} else {
 			f.cc = usdReading{v, at, "CoinCodex"}
+			f.ccRead = now
 		}
 	}
 
@@ -846,7 +854,9 @@ func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 	// breaker, which a fast move must still trip: CoinCodex follows the
 	// market minutes late, and refusing on it alone would let quoting
 	// resume, once it caught up, without the breaker's cooldown.
-	if !positive(f.cc.value) || now.Sub(f.cc.at) > coinCodexMaxAge {
+	if !positive(f.cc.value) || now.Sub(f.cc.at) > coinCodexMaxAge ||
+		now.Sub(f.ccRead) > coinCodexKeep {
+
 		note(unverifiedSpread, "CoinCodex's price could not be read "+
 			"to bound %s's; fee widened %.1f%%", venueDirect,
 			unverifiedSpread*100)
@@ -1034,7 +1044,7 @@ func parseNonKYCBook(raw []byte, pair string, now time.Time) (book, error) {
 	}
 	if nb.Timestamp > 0 {
 		b.at0 = time.UnixMilli(nb.Timestamp)
-		if now.Sub(b.at0) > tickerFrozenAfter {
+		if now.Sub(b.at0) > stampMaxAge {
 			return book{}, fmt.Errorf("%w: %s's %s book is from %s",
 				rate.ErrStale, venueDirect, pair,
 				b.at0.UTC().Format(time.RFC3339))
@@ -1099,7 +1109,7 @@ func (f *feed) marketPrice(ctx context.Context, pair string,
 	}
 	if m.UpdatedAt > 0 {
 		updated := time.UnixMilli(m.UpdatedAt)
-		if now.Sub(updated) > tickerFrozenAfter {
+		if now.Sub(updated) > stampMaxAge {
 			return 0, fmt.Errorf("%w: %s's %s market has not "+
 				"changed since %s", rate.ErrStale, venueDirect,
 				pair, updated.UTC().Format(time.RFC3339))
@@ -1148,7 +1158,7 @@ func parseCoinCodex(raw []byte, fetchErr error, now time.Time) (float64,
 			"no time: %q", cc.LastUpdate)
 	}
 	if age := now.Sub(at); age > coinCodexMaxAge ||
-		age < -tickerFrozenAfter {
+		age < -stampMaxAge {
 
 		return 0, time.Time{}, fmt.Errorf("CoinCodex's price is from "+
 			"%s", at.Format(time.RFC3339))
