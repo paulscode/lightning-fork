@@ -45,83 +45,102 @@ type market struct {
 	asked map[string]int
 }
 
-// The fake market's BTC/USD, and its books: Neoxa's BTCB2_BTC at 0.006 bid
-// and 0.00606 ask, and the two dollar books the same over it.
+// The fake market's BTC/USD, and its books: NonKYC's BTCB2_BTC at 0.006 bid
+// and 0.00606 ask, its BTCB2_USDT and a second venue's the same over it, and
+// CoinCodex's price at the middle.
 const fakeUSD = 85000
+
+// venueBURL is the book of the second venue the tests read beside NonKYC, in
+// dollars as NonKYC's BTCB2_USDT is. The shipped feed has none (secondVenue);
+// testFeed gives every feed this one, and a test without it says so.
+const venueBURL = "https://venue-b.test/book"
+
+var testSecondVenue = &venue{
+	name: "VenueB", pair: pairCross, url: venueBURL, usd: true,
+	parse: func(raw []byte, now time.Time) (book, error) {
+		return parseNonKYCBook(raw, pairCross, now)
+	},
+}
+
+// candlesKey is where the fake market keeps the day's candles, whatever the
+// times in the URL asked.
+const candlesKey = "candles"
 
 func newMarket(now time.Time) *market {
 	m := &market{body: map[string]string{}, now: now,
 		asked: map[string]int{}}
 	m.set(pairDirect, 0.006, 0.00606)
 	m.ticker(pairDirect, 0.006, 0.006, 0.00606)
-	m.set(pairUSDC, 0.006*fakeUSD, 0.00606*fakeUSD)
+	m.set(pairCross, 0.006*fakeUSD, 0.00606*fakeUSD)
 	m.coinGecko(fakeUSD)
-	m.nonKYC(0.006*fakeUSD, 0.00606*fakeUSD)
+	m.coinCodex(0.00603 * fakeUSD)
+	m.venueB(0.006*fakeUSD, 0.00606*fakeUSD)
 
 	return m
 }
 
 func bookURL(pair string) string {
-	return fmt.Sprintf("%s%s?depth=%d", neoxaBookURL, pair, neoxaBookDepth)
+	return nonKYCBook(pair)
 }
 
-// levels writes a side of a book as Neoxa does, numbers as numbers, or as
-// NonKYC does, as strings.
-func levels(ls []level, quoted bool) string {
+// levels writes a side of a book as NonKYC does, numbers as strings.
+func levels(ls []level) string {
 	var parts []string
 	for _, l := range ls {
-		if quoted {
-			parts = append(parts, fmt.Sprintf(`{"price":"%g",`+
-				`"quantity":"%g"}`, l.price, l.quantity))
-		} else {
-			parts = append(parts, fmt.Sprintf(`{"price":%g,`+
-				`"quantity":%g,"orders":1}`, l.price, l.quantity))
-		}
+		parts = append(parts, fmt.Sprintf(`{"price":"%g",`+
+			`"quantity":"%g"}`, l.price, l.quantity))
 	}
 
 	return "[" + strings.Join(parts, ",") + "]"
 }
 
-// book gives one of Neoxa's pairs a book.
+// bookBody is a NonKYC book of pair, stamped at.
+func bookBody(pair string, at time.Time, bids, asks []level) string {
+	return fmt.Sprintf(`{"marketid":"x","symbol":%q,"timestamp":%d,`+
+		`"sequence":"1","bids":%s,"asks":%s}`,
+		strings.Replace(pair, "_", "/", 1), at.UnixMilli(),
+		levels(bids), levels(asks))
+}
+
+// book gives one of NonKYC's pairs a book.
 func (m *market) book(pair string, bids, asks []level) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.body[bookURL(pair)] = fmt.Sprintf(`{"success":true,"pair":%q,`+
-		`"depth":%d,"bids":%s,"asks":%s}`, pair, neoxaBookDepth,
-		levels(bids, false), levels(asks, false))
+	m.body[bookURL(pair)] = bookBody(pair, m.now, bids, asks)
 }
 
-// set gives one of Neoxa's pairs a deep book at bid and ask.
+// set gives one of NonKYC's pairs a deep book at bid and ask.
 func (m *market) set(pair string, bid, ask float64) {
 	m.book(pair, []level{{bid, 1000}}, []level{{ask, 1000}})
 }
 
-// ticker gives one of Neoxa's pairs a ticker, computed now.
+// ticker gives one of NonKYC's pairs its market, trading, updated now.
 func (m *market) ticker(pair string, last, bid, ask float64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.body[neoxaTickerURL+pair] = fmt.Sprintf(`{"success":true,`+
-		`"pair":%q,"ticker":{"lastPrice":%g,"bestBid":%g,"bestAsk":%g,`+
-		`"computedAt":%d}}`, pair, last, bid, ask, m.now.UnixMilli())
+	m.body[nonKYCMarketURL+pair] = fmt.Sprintf(`{"symbol":%q,`+
+		`"lastPrice":"%g","bestBid":"%g","bestAsk":"%g",`+
+		`"isActive":true,"isPaused":false,"pauseBuys":false,`+
+		`"pauseSells":false,"updatedAt":%d}`,
+		strings.Replace(pair, "_", "/", 1), last, bid, ask,
+		m.now.UnixMilli())
 }
 
-// nonKYC gives the second venue a deep book at bid and ask, in dollars (zero:
+// venueB gives the second venue a deep book at bid and ask, in dollars (zero:
 // the venue does not answer).
-func (m *market) nonKYC(bid, ask float64) {
+func (m *market) venueB(bid, ask float64) {
 	if bid == 0 {
-		m.fail(nonKYCBookURL)
+		m.fail(venueBURL)
 
 		return
 	}
-	m.nonKYCBook([]level{{bid, 1000}}, []level{{ask, 1000}})
+	m.venueBBook([]level{{bid, 1000}}, []level{{ask, 1000}})
 }
 
-func (m *market) nonKYCBook(bids, asks []level) {
+func (m *market) venueBBook(bids, asks []level) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.body[nonKYCBookURL] = fmt.Sprintf(`{"symbol":"BTCB2/USDT",`+
-		`"timestamp":%d,"bids":%s,"asks":%s}`, m.now.UnixMilli(),
-		levels(bids, true), levels(asks, true))
+	m.body[venueBURL] = bookBody(pairCross, m.now, bids, asks)
 }
 
 func (m *market) coinGecko(usd float64) {
@@ -148,7 +167,23 @@ func (m *market) mempool(usd float64) {
 		m.now.Unix(), usd)
 }
 
-// candles gives Neoxa's day the hourly closes, oldest first, the last ending
+// coinCodex gives CoinCodex a price for the coin in dollars, updated now
+// (zero: it does not answer).
+func (m *market) coinCodex(usd float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if usd == 0 {
+		delete(m.body, coinCodexURL)
+
+		return
+	}
+	m.body[coinCodexURL] = fmt.Sprintf(`{"symbol":"BTCB21",`+
+		`"slug":%q,"display_symbol":"XBT","last_price_usd":%g,`+
+		`"last_update":%q}`, coinCodexSlug, usd,
+		m.now.UTC().Format(time.DateTime))
+}
+
+// candles gives NonKYC's day the hourly closes, oldest first, the last ending
 // now.
 func (m *market) candles(closes ...float64) {
 	m.mu.Lock()
@@ -156,12 +191,12 @@ func (m *market) candles(closes ...float64) {
 	var parts []string
 	for i, c := range closes {
 		at := m.now.Add(-time.Duration(len(closes)-i) * time.Hour)
-		parts = append(parts, fmt.Sprintf(`{"time":%d,"open":%g,`+
-			`"high":%g,"low":%g,"close":%g,"volume":1}`, at.Unix(),
-			c, c, c, c))
+		parts = append(parts, fmt.Sprintf(`{"time":%d,"close":%g,`+
+			`"open":%g,"high":%g,"low":%g,"volume":1}`,
+			at.UnixMilli(), c, c, c, c))
 	}
-	m.body[neoxaCandlesURL] = `{"success":true,"pair":"BTCB2_BTC",` +
-		`"interval":"1h","candles":[` + strings.Join(parts, ",") + `]}`
+	m.body[candlesKey] = `{"bars":[` + strings.Join(parts, ",") +
+		`],"meta":{"noData":false}}`
 }
 
 func (m *market) fail(url string) {
@@ -173,6 +208,11 @@ func (m *market) fail(url string) {
 func (m *market) fetch(_ context.Context, url string) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if strings.HasPrefix(url, "https://api.nonkyc.io/api/v2/market/"+
+		"candles?") {
+
+		url = candlesKey
+	}
 	m.asked[url]++
 	b, ok := m.body[url]
 	if !ok {
@@ -199,6 +239,7 @@ func testFeedWith(t *testing.T, m *market, p feedPolicy) *feed {
 		t.Fatal(err)
 	}
 	f.fetch = m.fetch
+	f.second = testSecondVenue
 	f.now = func() time.Time {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -215,7 +256,7 @@ func (m *market) advance(d time.Duration) {
 	m.now = m.now.Add(d)
 	now := m.now
 	for url, b := range m.body {
-		for _, key := range []string{`"computedAt":`, `"timestamp":`} {
+		for _, key := range []string{`"updatedAt":`, `"timestamp":`} {
 			i := strings.Index(b, key)
 			if i < 0 {
 				continue
@@ -223,6 +264,11 @@ func (m *market) advance(d time.Duration) {
 			j := strings.IndexAny(b[i:], ",}")
 			b = b[:i] + fmt.Sprintf("%s%d", key, now.UnixMilli()) +
 				b[i+j:]
+		}
+		if i := strings.Index(b, `"last_update":"`); i >= 0 {
+			i += len(`"last_update":"`)
+			j := strings.Index(b[i:], `"`)
+			b = b[:i] + now.UTC().Format(time.DateTime) + b[i+j:]
 		}
 		m.body[url] = b
 	}
@@ -294,8 +340,8 @@ func TestADustOrderDoesNotMoveThePrice(t *testing.T) {
 	m.book(pairDirect, []level{{0.00605, 0.0001}, {0.006, 1000}},
 		[]level{{0.00606, 1000}})
 	m.ticker(pairDirect, 0.00605, 0.00605, 0.00606)
-	// Neoxa alone, as without a second venue.
-	m.nonKYC(0, 0)
+	// NonKYC alone, as without a second venue.
+	m.venueB(0, 0)
 	f := testFeed(t, m)
 
 	f.read(context.Background())
@@ -324,7 +370,7 @@ func TestTheBookIsReadAtTheLargestSwap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Half of it at 0.006 and the rest at 0.0059. The NonKYC bid, 0.006,
+	// Half of it at 0.006 and the rest at 0.0059. The VenueB bid, 0.006,
 	// is no longer the worse one.
 	want := (0.006 + 0.0059) / 2
 	if r, _ := sideOf(t, got, false); !near(r, want) {
@@ -336,7 +382,7 @@ func TestTheBookIsReadAtTheLargestSwap(t *testing.T) {
 // holds, with the fee widened for what it does not.
 func TestAThinBookWidensTheFee(t *testing.T) {
 	m := newMarket(feedStart)
-	m.nonKYC(0, 0)
+	m.venueB(0, 0)
 	// 0.1 of the largest swap's 0.25 BLAKE2b coin on the bids.
 	m.book(pairDirect, []level{{0.006, 0.1}}, []level{{0.00606, 1000}})
 	f := testFeed(t, m)
@@ -369,8 +415,8 @@ func TestTheFeedSmoothsWithAMedian(t *testing.T) {
 		m.set(pairDirect, p, p*1.01)
 		// The other books follow, so the odd one is not refused for
 		// disagreeing: this is about what the median does with it.
-		m.set(pairUSDC, p*fakeUSD, p*1.01*fakeUSD)
-		m.nonKYC(p*fakeUSD, p*1.01*fakeUSD)
+		m.set(pairCross, p*fakeUSD, p*1.01*fakeUSD)
+		m.venueB(p*fakeUSD, p*1.01*fakeUSD)
 		f.read(context.Background())
 		m.advance(30 * time.Second)
 	}
@@ -394,7 +440,7 @@ func TestTheFeedRefusesWhenTheBooksDisagree(t *testing.T) {
 	f.read(context.Background())
 
 	// BTCB2_USDC over BTC/USD says 0.0066, 10% over the direct book.
-	m.set(pairUSDC, 561, 566)
+	m.set(pairCross, 561, 566)
 	m.advance(30 * time.Second)
 	f.read(context.Background())
 
@@ -407,18 +453,18 @@ func TestTheFeedRefusesWhenTheBooksDisagree(t *testing.T) {
 	}
 }
 
-// The cross-check compares the books at the smallest swap: Neoxa's USDC book
+// The cross-check compares the books at the smallest swap: NonKYC's USDT book
 // holding as much at the top as its BTC book and much less below reads 8%
 // under it at the largest swap, a difference of depth, and quoting goes on.
 func TestTheCrossCheckIgnoresDepth(t *testing.T) {
 	m := newMarket(feedStart)
-	m.book(pairUSDC, []level{{0.006 * fakeUSD, 0.01},
+	m.book(pairCross, []level{{0.006 * fakeUSD, 0.01},
 		{0.005 * fakeUSD, 1000}}, []level{{0.00606 * fakeUSD, 1000}})
 	f := testFeed(t, m)
 	f.read(context.Background())
 
 	if _, err := f.quoteRate(); err != nil {
-		t.Fatalf("a thinner USDC book stopped quoting: %v", err)
+		t.Fatalf("a thinner USDT book stopped quoting: %v", err)
 	}
 	if cross := f.crossCheck(); !near(cross, 0.00603) {
 		t.Errorf("cross-check %g, wanted the middle at the smallest "+
@@ -427,35 +473,35 @@ func TestTheCrossCheckIgnoresDepth(t *testing.T) {
 }
 
 // Each direction trades at whichever venue is worse for its payer: BLAKE2b
-// coin pushed up on Neoxa alone is priced at NonKYC for whoever sells it to
-// the bridge, and the other direction keeps Neoxa's price.
+// coin pushed up on NonKYC alone is priced at VenueB for whoever sells it to
+// the bridge, and the other direction keeps NonKYC's price.
 func TestEachDirectionTakesTheWorseVenue(t *testing.T) {
 	m := newMarket(feedStart)
 	f := testFeed(t, m)
 
-	// NonKYC 3% under Neoxa.
-	m.nonKYC(0.00582*fakeUSD, 0.0058782*fakeUSD)
+	// VenueB 3% under NonKYC.
+	m.venueB(0.00582*fakeUSD, 0.0058782*fakeUSD)
 	f.read(context.Background())
 	got, err := f.quoteRate()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !near(got.rate, 0.00603) {
-		t.Errorf("rate %g, wanted Neoxa's 0.00603", got.rate)
+		t.Errorf("rate %g, wanted NonKYC's 0.00603", got.rate)
 	}
 	if v, _ := sideOf(t, got, false); !near(v, 0.00582) {
-		t.Errorf("paying out SHA256 at %g, wanted NonKYC's lower "+
+		t.Errorf("paying out SHA256 at %g, wanted VenueB's lower "+
 			"0.00582", v)
 	}
 	if v, _ := sideOf(t, got, true); !near(v, 0.00606) {
-		t.Errorf("paying out BLAKE2b at %g, wanted Neoxa's higher "+
+		t.Errorf("paying out BLAKE2b at %g, wanted NonKYC's higher "+
 			"0.00606", v)
 	}
 
-	// NonKYC 3% over: the other way round. Its median follows within the
+	// VenueB 3% over: the other way round. Its median follows within the
 	// window, as the main price's does.
 	for i := 0; i < 4; i++ {
-		m.nonKYC(0.00618*fakeUSD, 0.0062418*fakeUSD)
+		m.venueB(0.00618*fakeUSD, 0.0062418*fakeUSD)
 		m.advance(30 * time.Second)
 		f.read(context.Background())
 	}
@@ -464,10 +510,10 @@ func TestEachDirectionTakesTheWorseVenue(t *testing.T) {
 		t.Fatal(err)
 	}
 	if v, _ := sideOf(t, got, false); !near(v, 0.006) {
-		t.Errorf("paying out SHA256 at %g, wanted Neoxa's lower 0.006", v)
+		t.Errorf("paying out SHA256 at %g, wanted NonKYC's lower 0.006", v)
 	}
 	if v, _ := sideOf(t, got, true); !near(v, 0.0062418) {
-		t.Errorf("paying out BLAKE2b at %g, wanted NonKYC's higher "+
+		t.Errorf("paying out BLAKE2b at %g, wanted VenueB's higher "+
 			"0.0062418", v)
 	}
 }
@@ -477,8 +523,8 @@ func TestEachDirectionTakesTheWorseVenue(t *testing.T) {
 // other one, whose side of the two books still agrees, goes on quoting.
 func TestTheVenueGapStopsADirection(t *testing.T) {
 	m := newMarket(feedStart)
-	// NonKYC's bid 5% under Neoxa's, its ask the same.
-	m.nonKYC(0.0057*fakeUSD, 0.00606*fakeUSD)
+	// VenueB's bid 5% under NonKYC's, its ask the same.
+	m.venueB(0.0057*fakeUSD, 0.00606*fakeUSD)
 	f := testFeed(t, m)
 	f.read(context.Background())
 
@@ -497,8 +543,8 @@ func TestTheVenueGapStopsADirection(t *testing.T) {
 		t.Errorf("toBLAKE2b at %g", v)
 	}
 
-	// NonKYC's ask 5% over Neoxa's, its bid the same: the other way.
-	m.nonKYC(0.006*fakeUSD, 0.006363*fakeUSD)
+	// VenueB's ask 5% over NonKYC's, its bid the same: the other way.
+	m.venueB(0.006*fakeUSD, 0.006363*fakeUSD)
 	m.advance(30 * time.Second)
 	f = testFeed(t, m)
 	f.read(context.Background())
@@ -517,7 +563,7 @@ func TestTheVenueGapStopsADirection(t *testing.T) {
 	}
 
 	// The option moves the bound.
-	m.nonKYC(0.0057*fakeUSD, 0.00606*fakeUSD)
+	m.venueB(0.0057*fakeUSD, 0.00606*fakeUSD)
 	c := usable()
 	c.MaxVenueGap = 0.06
 	f = testFeedWith(t, m, c.resolve().market)
@@ -528,14 +574,14 @@ func TestTheVenueGapStopsADirection(t *testing.T) {
 	}
 }
 
-// The venues are compared at the smallest swap, not the largest: NonKYC's
-// book as deep as Neoxa's at the top and thinner below reads 6.8% under it at
+// The venues are compared at the smallest swap, not the largest: VenueB's
+// book as deep as NonKYC's at the top and thinner below reads 6.8% under it at
 // the largest swap, which is a difference of depth, not of price. The
 // direction selling into it trades there, at the worse venue, rather than
 // stopping.
 func TestBookDepthIsNotAVenueGap(t *testing.T) {
 	m := newMarket(feedStart)
-	m.nonKYCBook([]level{{0.006 * fakeUSD, 0.01},
+	m.venueBBook([]level{{0.006 * fakeUSD, 0.01},
 		{0.0056 * fakeUSD, 1000}}, []level{{0.00606 * fakeUSD, 1000}})
 	f := testFeed(t, m)
 	f.read(context.Background())
@@ -546,7 +592,7 @@ func TestBookDepthIsNotAVenueGap(t *testing.T) {
 	}
 	want := (0.01*0.006 + (swapB2B-0.01)*0.0056) / swapB2B
 	if v, _ := sideOf(t, got, false); math.Abs(v-want) > 1e-9 {
-		t.Errorf("toSHA256 at %g, wanted NonKYC's %g at the largest "+
+		t.Errorf("toSHA256 at %g, wanted VenueB's %g at the largest "+
 			"swap", v, want)
 	}
 	if v, _ := sideOf(t, got, true); !near(v, 0.00606) {
@@ -555,17 +601,17 @@ func TestBookDepthIsNotAVenueGap(t *testing.T) {
 }
 
 // A quote is made at the venue worse for its payer: with BLAKE2b coin 3% dearer
-// on Neoxa than on NonKYC, the bridge pays out SHA256 coin at NonKYC's rate
-// and BLAKE2b coin at Neoxa's.
+// on NonKYC than on VenueB, the bridge pays out SHA256 coin at VenueB's rate
+// and BLAKE2b coin at NonKYC's.
 func TestQuotesTakeTheWorseVenuePerDirection(t *testing.T) {
 	t.Parallel()
 
 	cfg := usable()
-	cfg.RateSource = RateSourceNeoxa
+	cfg.RateSource = RateSourceMarket
 	cfg.FixedRate = 0
 
 	m := newMarket(feedStart)
-	m.nonKYC(0.00582*fakeUSD, 0.0058782*fakeUSD)
+	m.venueB(0.00582*fakeUSD, 0.0058782*fakeUSD)
 	mkt := testFeed(t, m)
 	mkt.read(context.Background())
 
@@ -580,7 +626,7 @@ func TestQuotesTakeTheWorseVenuePerDirection(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !near(got.OutgoingPerIncoming, 0.00582) {
-		t.Errorf("paying out SHA256 at %g, wanted NonKYC's 0.00582",
+		t.Errorf("paying out SHA256 at %g, wanted VenueB's 0.00582",
 			got.OutgoingPerIncoming)
 	}
 	back, err := svc.pricer(rev)(context.Background())
@@ -588,16 +634,16 @@ func TestQuotesTakeTheWorseVenuePerDirection(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !near(back.OutgoingPerIncoming, 1/0.00606) {
-		t.Errorf("paying out BLAKE2b at %g, wanted 1/0.00606 (Neoxa)",
+		t.Errorf("paying out BLAKE2b at %g, wanted 1/0.00606 (NonKYC)",
 			back.OutgoingPerIncoming)
 	}
 }
 
-// The second venue not answering leaves the bridge priced on Neoxa's books,
+// The second venue not answering leaves the bridge priced on NonKYC's books,
 // and Status saying so: another exchange's outage does not stop it.
 func TestTheSecondVenueIsNotRequired(t *testing.T) {
 	m := newMarket(feedStart)
-	m.nonKYC(0, 0)
+	m.venueB(0, 0)
 	f := testFeed(t, m)
 
 	f.read(context.Background())
@@ -606,12 +652,12 @@ func TestTheSecondVenueIsNotRequired(t *testing.T) {
 		t.Fatalf("quoting stopped without the second venue: %v", err)
 	}
 	if r, _ := sideOf(t, got, false); !near(r, 0.006) {
-		t.Errorf("toSHA256 at %g, wanted Neoxa's bid", r)
+		t.Errorf("toSHA256 at %g, wanted NonKYC's bid", r)
 	}
 	if r, _ := sideOf(t, got, true); !near(r, 0.00606) {
-		t.Errorf("toBLAKE2b at %g, wanted Neoxa's ask", r)
+		t.Errorf("toBLAKE2b at %g, wanted NonKYC's ask", r)
 	}
-	if !hasNote(got, "second venue (NonKYC) is not being read") {
+	if !hasNote(got, "second venue (VenueB) is not being read") {
 		t.Errorf("notes %q", got.notes)
 	}
 
@@ -628,7 +674,7 @@ func TestTheSecondVenueIsNotRequired(t *testing.T) {
 	} {
 		m.advance(30 * time.Second)
 		m.mu.Lock()
-		m.body[nonKYCBookURL] = body
+		m.body[venueBURL] = body
 		m.mu.Unlock()
 		f.read(context.Background())
 		if _, err := f.quoteRate(); err != nil {
@@ -640,17 +686,18 @@ func TestTheSecondVenueIsNotRequired(t *testing.T) {
 	}
 }
 
-// A book without a time of its own, or a ticker that cannot confirm Neoxa's,
-// is still used, with the fee widened a little and Status saying why.
+// A book without a time of its own, or a market that cannot be read to
+// confirm it trades, is still used, with the fee widened a little and Status
+// saying why.
 func TestAnUnconfirmedBookWidensRatherThanStops(t *testing.T) {
 	m := newMarket(feedStart)
-	m.fail(neoxaTickerURL + pairDirect)
+	m.fail(nonKYCMarketURL + pairDirect)
 	f := testFeed(t, m)
 
 	f.read(context.Background())
 	got, err := f.quoteRate()
 	if err != nil {
-		t.Fatalf("no ticker stopped quoting: %v", err)
+		t.Fatalf("no market stopped quoting: %v", err)
 	}
 	for _, invert := range []bool{false, true} {
 		if _, extra := sideOf(t, got, invert); !near(extra,
@@ -659,16 +706,19 @@ func TestAnUnconfirmedBookWidensRatherThanStops(t *testing.T) {
 			t.Errorf("invert %v widened %g", invert, extra)
 		}
 	}
-	if !hasNote(got, "confirm the book is current") {
+	if !hasNote(got, "confirm it is trading") {
 		t.Errorf("notes %q", got.notes)
 	}
 
-	// A ticker without computedAt, and NonKYC's book without a
-	// timestamp: twice.
+	// NonKYC's market for another pair, and its book and VenueB's without
+	// a timestamp: three times.
+	m.ticker(pairCross, 510, 510, 515.1)
 	m.mu.Lock()
-	m.body[neoxaTickerURL+pairDirect] = `{"success":true,` +
-		`"pair":"BTCB2_BTC","ticker":{"lastPrice":0.006}}`
-	m.body[nonKYCBookURL] = `{"symbol":"BTCB2/USDT",` +
+	m.body[nonKYCMarketURL+pairDirect] = m.body[nonKYCMarketURL+pairCross]
+	m.body[bookURL(pairDirect)] = `{"symbol":"BTCB2/BTC",` +
+		`"bids":[{"price":"0.006","quantity":"1000"}],` +
+		`"asks":[{"price":"0.00606","quantity":"1000"}]}`
+	m.body[venueBURL] = `{"symbol":"BTCB2/USDT",` +
 		`"bids":[{"price":"510","quantity":"1000"}],` +
 		`"asks":[{"price":"515.1","quantity":"1000"}]}`
 	m.mu.Unlock()
@@ -678,10 +728,13 @@ func TestAnUnconfirmedBookWidensRatherThanStops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, extra := sideOf(t, got, false); !near(extra, 2*unverifiedSpread) {
-		t.Errorf("widened %g, wanted %g", extra, 2*unverifiedSpread)
+	if _, extra := sideOf(t, got, false); !near(extra, 3*unverifiedSpread) {
+		t.Errorf("widened %g, wanted %g", extra, 3*unverifiedSpread)
 	}
-	if !hasNote(got, "carries no time") {
+	if !hasNote(got, "NonKYC's BTCB2_BTC book carries no time") ||
+		!hasNote(got, "VenueB's BTCB2_USDT book carries no time") ||
+		!hasNote(got, "confirm it is trading") {
+
 		t.Errorf("notes %q", got.notes)
 	}
 }
@@ -692,12 +745,12 @@ func TestAStuckBookWidensTheFee(t *testing.T) {
 	m := newMarket(feedStart)
 	f := testFeed(t, m)
 
-	// Neoxa drifts up 1% over ten minutes; NonKYC's book stays put (its
+	// NonKYC drifts up 1% over ten minutes; VenueB's book stays put (its
 	// timestamp moves on, as a stuck engine's would).
 	p := 0.006
 	for i := 0; i <= 20; i++ {
 		m.set(pairDirect, p, p*1.01)
-		m.set(pairUSDC, p*fakeUSD, p*1.01*fakeUSD)
+		m.set(pairCross, p*fakeUSD, p*1.01*fakeUSD)
 		f.read(context.Background())
 		p *= 1.0005
 		m.advance(30 * time.Second)
@@ -708,7 +761,7 @@ func TestAStuckBookWidensTheFee(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !hasNote(got, "NonKYC's BTCB2_USDT book has not changed") {
+	if !hasNote(got, "VenueB's BTCB2_USDT book has not changed") {
 		t.Errorf("notes %q", got.notes)
 	}
 	if _, extra := sideOf(t, got, true); extra < unverifiedSpread {
@@ -796,7 +849,7 @@ func TestTheFeedStopsWhenTheMarketCannotBeRead(t *testing.T) {
 // checked reading is too old.
 func TestTheCrossCheckIsRequired(t *testing.T) {
 	m := newMarket(feedStart)
-	m.fail(bookURL(pairUSDC))
+	m.fail(bookURL(pairCross))
 	f := testFeed(t, m)
 
 	f.read(context.Background())
@@ -809,11 +862,11 @@ func TestTheCrossCheckIsRequired(t *testing.T) {
 
 // BTC/USD is CoinGecko's, asked at most every five minutes; mempool.space's
 // when CoinGecko does not answer; and only when neither has for fifteen
-// minutes Neoxa's own BTC_USDC book, with the fee widened and Status saying
+// minutes NonKYC's own BTC_USDT market, with the fee widened and Status saying
 // so.
 func TestBTCUSDSources(t *testing.T) {
 	m := newMarket(feedStart)
-	m.ticker(pairBTCUSDC, fakeUSD, fakeUSD-100, fakeUSD+100)
+	m.ticker(pairBTCUSDT, fakeUSD, fakeUSD-100, fakeUSD+100)
 	f := testFeed(t, m)
 
 	for i := 0; i < 20; i++ {
@@ -840,12 +893,12 @@ func TestBTCUSDSources(t *testing.T) {
 		t.Errorf("widened %g with mempool.space's price", extra)
 	}
 
-	// Both down: the last price serves for fifteen minutes, then Neoxa's.
+	// Both down: the last price serves for fifteen minutes, then NonKYC's.
 	m.mempool(0)
 	m.advance(14 * time.Minute)
 	f.read(context.Background())
 	got, _ = f.quoteRate()
-	if hasNote(got, "BTC/USD is Neoxa's") {
+	if hasNote(got, "BTC/USD is NonKYC's") {
 		t.Errorf("fell back with a price %v old", 14*time.Minute)
 	}
 	m.advance(2 * time.Minute)
@@ -854,87 +907,253 @@ func TestBTCUSDSources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no rate with both BTC/USD sources down: %v", err)
 	}
-	if !hasNote(got, "BTC/USD is Neoxa's own BTC_USDC market") {
+	if !hasNote(got, "BTC/USD is NonKYC's own BTC_USDT market") {
 		t.Errorf("notes %q", got.notes)
 	}
 	if _, extra := sideOf(t, got, false); !near(extra, unverifiedSpread) {
-		t.Errorf("widened %g on Neoxa's own BTC/USD", extra)
+		t.Errorf("widened %g on NonKYC's own BTC/USD", extra)
 	}
 	if cross := f.crossCheck(); !near(cross, 0.00603) {
 		t.Errorf("cross-check %g", cross)
 	}
+
+	// Nor is that market's price used while it is paused, or old.
+	for _, body := range []string{
+		strings.Replace(m.body[nonKYCMarketURL+pairBTCUSDT],
+			`"isPaused":false`, `"isPaused":true`, 1),
+		fmt.Sprintf(`{"symbol":"BTC/USDT","lastPrice":"85000",`+
+			`"isActive":true,"updatedAt":%d}`,
+			m.now.Add(-time.Hour).UnixMilli()),
+	} {
+		g := testFeed(t, m)
+		g.usdTried = m.now
+		m.mu.Lock()
+		m.body[nonKYCMarketURL+pairBTCUSDT] = body
+		m.mu.Unlock()
+		if _, _, err := g.btcUSD(context.Background(),
+			m.now); !errors.Is(err, rate.ErrStale) {
+
+			t.Errorf("%s: %v", body, err)
+		}
+	}
 }
 
-// A ticker whose own computedAt has stopped, over a book that has not changed
-// for as long, is a market that has stopped, and it refuses at once.
-func TestAFrozenTickerRefuses(t *testing.T) {
+// A book NonKYC answers with an old time of its own is an old copy, and the
+// bridge refuses at once rather than price from it.
+func TestAnOldBookRefuses(t *testing.T) {
 	m := newMarket(feedStart)
 	f := testFeed(t, m)
 	f.read(context.Background())
 
 	m.mu.Lock()
-	m.now = m.now.Add(10 * time.Minute)
+	m.body[bookURL(pairDirect)] = bookBody(pairDirect,
+		m.now.Add(-10*time.Minute), []level{{0.006, 1000}},
+		[]level{{0.00606, 1000}})
 	m.mu.Unlock()
 	f.read(context.Background())
 
 	_, err := f.quoteRate()
 	if !errors.Is(err, rate.ErrStale) ||
-		!strings.Contains(err.Error(), "not changed since") {
+		!strings.Contains(err.Error(), "BTCB2_BTC book is from") {
 
-		t.Fatalf("want a frozen ticker refused, got %v", err)
+		t.Fatalf("want an old book refused, got %v", err)
+	}
+
+	// An old cross-check book refuses the same way.
+	m = newMarket(feedStart)
+	f = testFeed(t, m)
+	m.mu.Lock()
+	m.body[bookURL(pairCross)] = bookBody(pairCross,
+		m.now.Add(-10*time.Minute), []level{{510, 1000}},
+		[]level{{515.1, 1000}})
+	m.mu.Unlock()
+	f.read(context.Background())
+	if _, err := f.quoteRate(); !errors.Is(err, rate.ErrStale) {
+		t.Fatalf("want an old cross-check book refused, got %v", err)
 	}
 }
 
-// Neoxa's ticker is only its book's clock: stopped while the book goes on
-// changing, it widens the fee; the bridge stops only once the book has stayed
-// the same as long.
-func TestAFrozenTickerOverAMovingBookWidens(t *testing.T) {
-	m := newMarket(feedStart)
-	f := testFeed(t, m)
-	f.read(context.Background())
+// A market NonKYC has paused, or paused one way, is not priced from, however
+// current its book looks.
+func TestAPausedMarketRefuses(t *testing.T) {
+	for _, flag := range []string{`"isPaused":false`, `"pauseBuys":false`,
+		`"pauseSells":false`, `"isActive":true`} {
 
-	// The ticker's computedAt stays at the start; the book changes a
-	// little at every reading.
-	jump := func(d time.Duration) {
-		m.mu.Lock()
-		m.now = m.now.Add(d)
-		m.mu.Unlock()
-	}
-	p := 0.006
-	for i := 0; i < 14; i++ {
-		jump(30 * time.Second)
-		p *= 1.0002
-		m.set(pairDirect, p, p*1.01)
-		f.read(context.Background())
-	}
-	got, err := f.quoteRate()
-	if err != nil {
-		t.Fatalf("a frozen ticker over a moving book stopped quoting: "+
-			"%v", err)
-	}
-	if !hasNote(got, "ticker has not changed since") {
-		t.Errorf("notes %q", got.notes)
-	}
-	if _, extra := sideOf(t, got, true); extra < unverifiedSpread {
-		t.Errorf("widened %g for a frozen ticker", extra)
-	}
-
-	// The book stops too: five minutes on, nothing is quoted.
-	for i := 0; i < 9; i++ {
-		jump(30 * time.Second)
+		m := newMarket(feedStart)
+		f := testFeed(t, m)
 		f.read(context.Background())
 		if _, err := f.quoteRate(); err != nil {
-			t.Fatalf("stopped %v after the book did: %v",
-				time.Duration(i+1)*30*time.Second, err)
+			t.Fatal(err)
+		}
+
+		flipped := strings.Replace(flag, "false", "true", 1)
+		if flipped == flag {
+			flipped = strings.Replace(flag, "true", "false", 1)
+		}
+		m.mu.Lock()
+		m.body[nonKYCMarketURL+pairDirect] = strings.Replace(
+			m.body[nonKYCMarketURL+pairDirect], flag, flipped, 1)
+		m.mu.Unlock()
+		m.advance(30 * time.Second)
+		f.read(context.Background())
+
+		_, err := f.quoteRate()
+		if !errors.Is(err, rate.ErrStale) ||
+			!strings.Contains(err.Error(), "paused trading") {
+
+			t.Errorf("%s: want a paused market refused, got %v",
+				flipped, err)
 		}
 	}
-	jump(30 * time.Second)
-	f.read(context.Background())
-	if _, err := f.quoteRate(); !errors.Is(err, rate.ErrStale) ||
-		!strings.Contains(err.Error(), "ticker and book have not "+
-			"changed") {
+}
 
-		t.Fatalf("want a frozen ticker and book refused, got %v", err)
+// CoinCodex bounds the price from outside the exchange: asked every five
+// minutes, it refuses a book more than 10% from it, and while it cannot be
+// read the fee is widened and Status says so. An answer for another coin, or
+// one long out of date, is not read.
+func TestCoinCodexBoundsThePrice(t *testing.T) {
+	m := newMarket(feedStart)
+	f := testFeed(t, m)
+	for i := 0; i < 20; i++ {
+		f.read(context.Background())
+		if _, err := f.quoteRate(); err != nil {
+			t.Fatal(err)
+		}
+		m.advance(30 * time.Second)
+	}
+	if n := m.asked[coinCodexURL]; n != 2 {
+		t.Errorf("CoinCodex asked %d times in ten minutes, wanted 2", n)
+	}
+
+	// 12% under the book: refused.
+	m = newMarket(feedStart)
+	m.coinCodex(0.00603 / 1.12 * fakeUSD)
+	f = testFeed(t, m)
+	f.read(context.Background())
+	_, err := f.quoteRate()
+	if !errors.Is(err, rate.ErrDisagreement) ||
+		!strings.Contains(err.Error(), "CoinCodex") {
+
+		t.Fatalf("want CoinCodex's bound to refuse, got %v", err)
+	}
+
+	// 8% over: within it.
+	m = newMarket(feedStart)
+	m.coinCodex(0.00603 * 1.08 * fakeUSD)
+	f = testFeed(t, m)
+	f.read(context.Background())
+	got, err := f.quoteRate()
+	if err != nil {
+		t.Fatalf("refused within CoinCodex's bound: %v", err)
+	}
+	if hasNote(got, "CoinCodex") {
+		t.Errorf("notes %q", got.notes)
+	}
+
+	// Not answering, answering for another coin, or with a price hours
+	// old: priced on, widened.
+	for _, body := range []string{
+		"",
+		`{"symbol":"BTCB2","slug":"bitcoin-avalanche-bridged-btc-b",` +
+			`"last_price_usd":58800,"last_update":"` +
+			feedStart.Format(time.DateTime) + `"}`,
+		`{"symbol":"BTCB21","slug":"bitcoin-blake2b",` +
+			`"last_price_usd":512.55,"last_update":"` +
+			feedStart.Add(-3*time.Hour).Format(time.DateTime) +
+			`"}`,
+	} {
+		m := newMarket(feedStart)
+		m.mu.Lock()
+		if body == "" {
+			delete(m.body, coinCodexURL)
+		} else {
+			m.body[coinCodexURL] = body
+		}
+		m.mu.Unlock()
+		f := testFeed(t, m)
+		f.read(context.Background())
+		got, err := f.quoteRate()
+		if err != nil {
+			t.Fatalf("%q stopped quoting: %v", body, err)
+		}
+		if !hasNote(got, "CoinCodex's price could not be read") {
+			t.Errorf("%q: notes %q", body, got.notes)
+		}
+		if _, extra := sideOf(t, got, false); !near(extra,
+			unverifiedSpread) {
+
+			t.Errorf("%q: widened %g", body, extra)
+		}
+	}
+
+	// A price read is used for an hour of its own time, while CoinCodex
+	// does not answer again.
+	m = newMarket(feedStart)
+	f = testFeed(t, m)
+	f.read(context.Background())
+	m.coinCodex(0)
+	m.advance(50 * time.Minute)
+	f.read(context.Background())
+	got, _ = f.quoteRate()
+	if hasNote(got, "CoinCodex") {
+		t.Errorf("after 50 minutes: notes %q", got.notes)
+	}
+	m.advance(15 * time.Minute)
+	f.read(context.Background())
+	got, _ = f.quoteRate()
+	if !hasNote(got, "CoinCodex's price could not be read") {
+		t.Errorf("after 65 minutes: notes %q", got.notes)
+	}
+}
+
+// The shipped feed reads NonKYC alone: each direction trades at its book,
+// nothing says a second venue is missing, and a book that stays the same while
+// NonKYC's dollar book moves widens the fee.
+func TestOneVenue(t *testing.T) {
+	m := newMarket(feedStart)
+	m.venueB(0.0057*fakeUSD, 0.0063*fakeUSD)
+	f := testFeed(t, m)
+	f.second = secondVenue
+	if f.second != nil {
+		t.Fatalf("the shipped feed reads a second venue, %s",
+			f.second.name)
+	}
+
+	f.read(context.Background())
+	got, err := f.quoteRate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, extra := sideOf(t, got, false); !near(r, 0.006) || extra != 0 {
+		t.Errorf("toSHA256 at %g (+%g), wanted NonKYC's bid", r, extra)
+	}
+	if r, extra := sideOf(t, got, true); !near(r, 0.00606) || extra != 0 {
+		t.Errorf("toBLAKE2b at %g (+%g), wanted NonKYC's ask", r, extra)
+	}
+	if len(got.notes) != 1 || !hasNote(got, "day's median") {
+		t.Errorf("notes %q", got.notes)
+	}
+	if m.asked[venueBURL] != 0 {
+		t.Errorf("asked the second venue")
+	}
+
+	// The BTC book stays put while the dollar book drifts up 1% over ten
+	// minutes.
+	p := 0.006
+	for i := 0; i <= 20; i++ {
+		m.set(pairCross, p*fakeUSD, p*1.01*fakeUSD)
+		m.advance(30 * time.Second)
+		f.read(context.Background())
+		p *= 1.0005
+	}
+	got, err = f.quoteRate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasNote(got, "NonKYC's BTCB2_BTC book has not changed in "+
+		"10m0s while NonKYC's BTCB2_USDT moved") {
+
+		t.Errorf("notes %q", got.notes)
 	}
 }
 
@@ -946,8 +1165,8 @@ func TestTheBreakerStopsQuoting(t *testing.T) {
 
 	// 25% in a minute, every book together.
 	m.set(pairDirect, 0.0075, 0.007575)
-	m.set(pairUSDC, 0.0075*fakeUSD, 0.007575*fakeUSD)
-	m.nonKYC(0.0075*fakeUSD, 0.007575*fakeUSD)
+	m.set(pairCross, 0.0075*fakeUSD, 0.007575*fakeUSD)
+	m.venueB(0.0075*fakeUSD, 0.007575*fakeUSD)
 	m.advance(time.Minute)
 	f.read(context.Background())
 
@@ -970,8 +1189,8 @@ func TestTheFeedReportsTheMarketsMovement(t *testing.T) {
 	f.read(context.Background())
 
 	m.set(pairDirect, 0.0063, 0.006363)
-	m.set(pairUSDC, 0.0063*fakeUSD, 0.006363*fakeUSD)
-	m.nonKYC(0.0063*fakeUSD, 0.006363*fakeUSD)
+	m.set(pairCross, 0.0063*fakeUSD, 0.006363*fakeUSD)
+	m.venueB(0.0063*fakeUSD, 0.006363*fakeUSD)
 	m.advance(30 * time.Second)
 	f.read(context.Background())
 
@@ -984,7 +1203,7 @@ func TestTheFeedReportsTheMarketsMovement(t *testing.T) {
 	}
 }
 
-// The day's median starts from Neoxa's hourly candles. A market well above it
+// The day's median starts from NonKYC's hourly candles. A market well above it
 // widens the fee of the direction that buys BLAKE2b coin at that price, by a
 // quarter of the distance past 10%; the direction selling it is not widened.
 // Past 35% the buying direction quotes nothing.
@@ -1093,18 +1312,18 @@ func TestTheFeedReadsTheRealSources(t *testing.T) {
 	}
 
 	// When they were fetched, and a minute later.
-	at := time.UnixMilli(1792198354494).Add(time.Minute)
+	at := time.UnixMilli(1796080312171).Add(time.Minute)
 	m := &market{now: at, asked: map[string]int{}, body: map[string]string{
-		neoxaTickerURL + pairDirect: file("neoxa_ticker_BTCB2_BTC.json"),
-		neoxaTickerURL + pairBTCUSDC: file(
-			"neoxa_ticker_BTC_USDC.json"),
-		bookURL(pairDirect): file("neoxa_orderbook_BTCB2_BTC.json"),
-		bookURL(pairUSDC):   file("neoxa_orderbook_BTCB2_USDC.json"),
-		nonKYCBookURL:       file("nonkyc_orderbook_BTCB2_USDT.json"),
-		neoxaCandlesURL:     file("neoxa_candles_BTCB2_BTC.json"),
-		coinGeckoRatesURL:   file("coingecko_exchange_rates.json"),
+		bookURL(pairDirect): file("nonkyc_orderbook_BTCB2_BTC.json"),
+		bookURL(pairCross):  file("nonkyc_orderbook_BTCB2_USDT.json"),
+		nonKYCMarketURL + pairDirect: file(
+			"nonkyc_market_BTCB2_BTC.json"),
+		candlesKey:        file("nonkyc_candles_BTCB2_BTC.json"),
+		coinGeckoRatesURL: file("coingecko_exchange_rates.json"),
+		coinCodexURL:      file("coincodex_BTCB21.json"),
 	}}
 	f := testFeed(t, m)
+	f.second = nil
 	f.read(context.Background())
 	got, err := f.quoteRate()
 	if err != nil {
@@ -1112,17 +1331,27 @@ func TestTheFeedReadsTheRealSources(t *testing.T) {
 	}
 	sell, _ := sideOf(t, got, false)
 	buy, _ := sideOf(t, got, true)
-	if !(sell < got.rate && got.rate < buy) || got.rate < 0.006 ||
-		got.rate > 0.01 {
+	if !(sell < got.rate && got.rate < buy) || got.rate < 0.003 ||
+		got.rate > 0.004 {
 
 		t.Errorf("sell %g, middle %g, buy %g", sell, got.rate, buy)
 	}
-	if f.readings[0].second.bid == 0 || f.anchorOf() == 0 {
-		t.Errorf("NonKYC %+v, day's median %g", f.readings[0].second,
-			f.anchorOf())
+	if f.anchorOf() == 0 || !positive(f.cc.value) {
+		t.Errorf("day's median %g, CoinCodex %g", f.anchorOf(),
+			f.cc.value)
 	}
-	t.Logf("sell %.8g middle %.8g buy %.8g cross %.8g day %.8g notes %q",
-		sell, got.rate, buy, f.crossCheck(), f.anchorOf(), got.notes)
+	t.Logf("sell %.8g middle %.8g buy %.8g cross %.8g day %.8g "+
+		"CoinCodex $%g notes %q", sell, got.rate, buy, f.crossCheck(),
+		f.anchorOf(), f.cc.value, got.notes)
+
+	// NonKYC's BTC_USDT market, read as BTC/USD's last fallback.
+	m.body[nonKYCMarketURL+pairBTCUSDT] = file(
+		"nonkyc_market_BTC_USDT.json")
+	if v, err := f.marketPrice(context.Background(), pairBTCUSDT,
+		at); err != nil || v < 50000 || v > 70000 {
+
+		t.Errorf("NonKYC's BTC_USDT: %g, %v", v, err)
+	}
 
 	// mempool.space's answer, read on its own.
 	m.body[mempoolPricesURL] = file("mempool_prices.json")
@@ -1219,7 +1448,7 @@ func TestTheMarketRateIsQuotedWithEachDirectionsFee(t *testing.T) {
 	t.Parallel()
 
 	cfg := usable()
-	cfg.RateSource = RateSourceNeoxa
+	cfg.RateSource = RateSourceMarket
 	cfg.FixedRate = 0
 	cfg.Spread = 0
 	cfg.FeeToSHA256 = 0.02
@@ -1230,8 +1459,8 @@ func TestTheMarketRateIsQuotedWithEachDirectionsFee(t *testing.T) {
 	mkt.read(context.Background())
 	// The market moved 5% within the window, on both venues.
 	m.set(pairDirect, 0.0063, 0.006363)
-	m.set(pairUSDC, 0.0063*fakeUSD, 0.006363*fakeUSD)
-	m.nonKYC(0.0063*fakeUSD, 0.006363*fakeUSD)
+	m.set(pairCross, 0.0063*fakeUSD, 0.006363*fakeUSD)
+	m.venueB(0.0063*fakeUSD, 0.006363*fakeUSD)
 	m.advance(30 * time.Second)
 	mkt.read(context.Background())
 
@@ -1276,7 +1505,7 @@ func TestNoMarketRateNoQuote(t *testing.T) {
 	t.Parallel()
 
 	cfg := usable()
-	cfg.RateSource = RateSourceNeoxa
+	cfg.RateSource = RateSourceMarket
 	m := newMarket(feedStart)
 	mkt := testFeed(t, m)
 
@@ -1305,7 +1534,7 @@ func TestThePriceIsCheckedBeforePaying(t *testing.T) {
 	t.Parallel()
 
 	cfg := usable()
-	cfg.RateSource = RateSourceNeoxa
+	cfg.RateSource = RateSourceMarket
 	m := newMarket(feedStart)
 	mkt := testFeed(t, m)
 	mkt.read(context.Background())
@@ -1401,7 +1630,7 @@ func TestStatusReportsTheMarketBeforeTheBridgeIsUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.RateSource != RateSourceNeoxa || resp.FeeToSha256 != DefaultFee {
+	if resp.RateSource != RateSourceMarket || resp.FeeToSha256 != DefaultFee {
 		t.Errorf("source %q, fee %g", resp.RateSource, resp.FeeToSha256)
 	}
 	if !strings.Contains(strings.Join(resp.Refusals, "; "),
@@ -1426,8 +1655,8 @@ func TestAFailedFetchDoesNotUndoTheBreaker(t *testing.T) {
 	f.read(context.Background())
 
 	m.set(pairDirect, 0.0075, 0.007575)
-	m.set(pairUSDC, 0.0075*fakeUSD, 0.007575*fakeUSD)
-	m.nonKYC(0.0075*fakeUSD, 0.007575*fakeUSD)
+	m.set(pairCross, 0.0075*fakeUSD, 0.007575*fakeUSD)
+	m.venueB(0.0075*fakeUSD, 0.007575*fakeUSD)
 	m.advance(20 * time.Second)
 	f.read(context.Background())
 	if _, err := f.quoteRate(); !errors.Is(err, rate.ErrBroken) {
@@ -1448,7 +1677,7 @@ func TestAFailedFetchDoesNotUndoADisagreement(t *testing.T) {
 	f := testFeed(t, m)
 	f.read(context.Background())
 
-	m.set(pairUSDC, 561, 566)
+	m.set(pairCross, 561, 566)
 	m.advance(20 * time.Second)
 	f.read(context.Background())
 	m.fail(bookURL(pairDirect))
@@ -1465,7 +1694,7 @@ func TestAHeldDirectionQuotesNothing(t *testing.T) {
 	t.Parallel()
 
 	cfg := usable()
-	cfg.RateSource = RateSourceNeoxa
+	cfg.RateSource = RateSourceMarket
 	mkt := testFeed(t, newMarket(feedStart))
 	svc := serviceForMarket(t, cfg, &fakeNode{synced: true}, mkt)
 	_, rev := sidesOf(t, svc)
@@ -1483,7 +1712,7 @@ func TestThePriceCheckRefusesAMoveAgainstTheBridge(t *testing.T) {
 	t.Parallel()
 
 	cfg := usable()
-	cfg.RateSource = RateSourceNeoxa
+	cfg.RateSource = RateSourceMarket
 	m := newMarket(feedStart)
 	mkt := testFeed(t, m)
 	mkt.read(context.Background())
@@ -1542,14 +1771,14 @@ func TestThePriceCheckTakesTheNewestReading(t *testing.T) {
 	t.Parallel()
 
 	cfg := usable()
-	cfg.RateSource = RateSourceNeoxa
+	cfg.RateSource = RateSourceMarket
 	m := newMarket(feedStart)
 	mkt := testFeed(t, m)
 	at := func(bid float64) {
 		m.set(pairDirect, bid, bid*1.01)
 		m.ticker(pairDirect, bid, bid, bid*1.01)
-		m.set(pairUSDC, bid*fakeUSD, bid*1.01*fakeUSD)
-		m.nonKYC(bid*fakeUSD, bid*1.01*fakeUSD)
+		m.set(pairCross, bid*fakeUSD, bid*1.01*fakeUSD)
+		m.venueB(bid*fakeUSD, bid*1.01*fakeUSD)
 		mkt.read(context.Background())
 		m.advance(30 * time.Second)
 	}
@@ -1620,14 +1849,14 @@ func TestAQuoteTakesTheNewestReading(t *testing.T) {
 	t.Parallel()
 
 	cfg := usable()
-	cfg.RateSource = RateSourceNeoxa
+	cfg.RateSource = RateSourceMarket
 	m := newMarket(feedStart)
 	mkt := testFeed(t, m)
 	at := func(bid float64) {
 		m.set(pairDirect, bid, bid*1.01)
 		m.ticker(pairDirect, bid, bid, bid*1.01)
-		m.set(pairUSDC, bid*fakeUSD, bid*1.01*fakeUSD)
-		m.nonKYC(bid*fakeUSD, bid*1.01*fakeUSD)
+		m.set(pairCross, bid*fakeUSD, bid*1.01*fakeUSD)
+		m.venueB(bid*fakeUSD, bid*1.01*fakeUSD)
 		mkt.read(context.Background())
 		m.advance(30 * time.Second)
 	}
@@ -1691,7 +1920,7 @@ func TestStatusNotesTheMarket(t *testing.T) {
 	m := newMarket(feedStart)
 	m.now = time.Now()
 	m.advance(0)
-	m.nonKYC(0, 0)
+	m.venueB(0, 0)
 	srv.market = testFeed(t, m)
 	srv.market.read(context.Background())
 
@@ -1715,8 +1944,8 @@ func TestStatusNotesTheMarket(t *testing.T) {
 		t.Errorf("notes %q, refusals %q", resp.RateNotes, resp.Refusals)
 	}
 
-	// NonKYC's bid 5% under Neoxa's: toSHA256 alone stops.
-	m.nonKYC(0.0057*fakeUSD, 0.00606*fakeUSD)
+	// VenueB's bid 5% under NonKYC's: toSHA256 alone stops.
+	m.venueB(0.0057*fakeUSD, 0.00606*fakeUSD)
 	m.advance(time.Second)
 	srv.market.read(context.Background())
 	resp, _ = srv.Status(context.Background(), &StatusRequest{})
@@ -1733,14 +1962,14 @@ func TestTheReadingsDoubtsWidenTheQuotedFee(t *testing.T) {
 	t.Parallel()
 
 	cfg := usable()
-	cfg.RateSource = RateSourceNeoxa
+	cfg.RateSource = RateSourceMarket
 	cfg.FixedRate = 0
 	cfg.Spread = 0
 	cfg.FeeToSHA256 = 0.02
 	cfg.FeeToBLAKE2b = 0.01
 
 	m := newMarket(feedStart)
-	m.nonKYC(0, 0)
+	m.venueB(0, 0)
 	m.book(pairDirect, []level{{0.006, 0.1}}, []level{{0.00606, 1000}})
 	mkt := testFeed(t, m)
 	mkt.read(context.Background())

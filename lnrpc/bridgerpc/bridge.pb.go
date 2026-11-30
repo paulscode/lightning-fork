@@ -440,9 +440,9 @@ type StatusResponse struct {
 	SwapsInFlight uint32 `protobuf:"varint,4,opt,name=swaps_in_flight,json=swapsInFlight,proto3" json:"swaps_in_flight,omitempty"`
 	//
 	//The rate in force, as SHA256 coin per BLAKE2b coin: the market's last
-	//reading (rate_source neoxa), the middle of Neoxa's book at the largest
-	//swap, each direction then trading at its own side of the books; or the
-	//operator's own (fixed).
+	//reading (rate_source market), the middle of NonKYC's BTCB2_BTC book at the
+	//largest swap, each direction then trading at its own side of the books;
+	//or the operator's own (fixed).
 	Rate float64 `protobuf:"fixed64,5,opt,name=rate,proto3" json:"rate,omitempty"`
 	// When it was set or read, as a Unix timestamp in seconds.
 	RateSetAt int64 `protobuf:"varint,6,opt,name=rate_set_at,json=rateSetAt,proto3" json:"rate_set_at,omitempty"`
@@ -473,11 +473,12 @@ type StatusResponse struct {
 	//turning the bridge off or changing its SHA256 node.
 	Unfinished uint32 `protobuf:"varint,10,opt,name=unfinished,proto3" json:"unfinished,omitempty"`
 	//
-	//Where the rate comes from: "neoxa" (the market, read live) or, on test
+	//Where the rate comes from: "market" (the market, read live) or, on test
 	//networks only, "fixed" (one set with SetRate or the configuration).
+	//Releases before the Neoxa exchange closed called the market "neoxa".
 	RateSource string `protobuf:"bytes,11,opt,name=rate_source,json=rateSource,proto3" json:"rate_source,omitempty"`
 	//
-	//Following the market: the cross-check's last reading, Neoxa's BTCB2_USDC
+	//Following the market: the cross-check's last reading, NonKYC's BTCB2_USDT
 	//book over a BTC/USD price, in the same unit as rate. The bridge quotes
 	//only while the two agree.
 	RateCrossCheck float64 `protobuf:"fixed64,12,opt,name=rate_cross_check,json=rateCrossCheck,proto3" json:"rate_cross_check,omitempty"`
@@ -492,10 +493,10 @@ type StatusResponse struct {
 	FeeToBlake2B float64 `protobuf:"fixed64,15,opt,name=fee_to_blake2b,json=feeToBlake2b,proto3" json:"fee_to_blake2b,omitempty"`
 	//
 	//Following the market: what the reading lacks, and what widened the fee,
-	//while the bridge still quotes. For example, the second venue not being
-	//read (the bridge then prices on Neoxa alone), a venue's book without a
-	//time of its own, a book too thin for the largest swap, or the market far
-	//from its last day's median.
+	//while the bridge still quotes. For example, CoinCodex's price not being
+	//read to bound the market's, a venue's book without a time of its own, a
+	//book too thin for the largest swap, or the market far from its last day's
+	//median.
 	RateNotes     []string `protobuf:"bytes,16,rep,name=rate_notes,json=rateNotes,proto3" json:"rate_notes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

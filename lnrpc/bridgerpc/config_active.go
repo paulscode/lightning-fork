@@ -119,7 +119,7 @@ type Config struct {
 	// (feed.go) and quotes nothing while it cannot be read. A fixed rate
 	// is for test networks, which have no market; on mainnet it is
 	// refused (lnd's validateBridgeConfig).
-	RateSource string `long:"ratesource" description:"Where the rate comes from. neoxa (the default) follows the market live: Neoxa's BTCB2_BTC order book read at the largest swap, cross-checked against its BTCB2_USDC book over a BTC/USD price, and NonKYC's BTCB2_USDT book as a second venue, each direction trading at the worse of the two for its payer. It quotes nothing while the market cannot be read or Neoxa's two books disagree. fixed, on test networks only, trades at a rate you set (fixedrate, or lncli bridge setrate)."`
+	RateSource string `long:"ratesource" description:"Where the rate comes from. market (the default) follows the market live: NonKYC's BTCB2_BTC order book read at the largest swap, cross-checked against its BTCB2_USDT book over a BTC/USD price and bounded by CoinCodex's price. It quotes nothing while the market cannot be read or the three disagree. neoxa, the name of the market source before the Neoxa exchange closed, is taken as market. fixed, on test networks only, trades at a rate you set (fixedrate, or lncli bridge setrate)."`
 
 	// FixedRate is what the bridge trades at with ratesource=fixed (test
 	// networks only),
@@ -145,7 +145,7 @@ type Config struct {
 	FeeToSHA256  float64 `long:"fee.tosha256" description:"Your fee for swaps that pay out on the SHA256 chain, as a fraction (0.015 is 1.5%). Default: spread."`
 	FeeToBLAKE2b float64 `long:"fee.toblake2b" description:"Your fee for swaps that pay out on this chain, as a fraction (0.015 is 1.5%). Default: spread."`
 
-	// MaxVenueGap is how far apart Neoxa's and NonKYC's books may be, per
+	// MaxVenueGap is how far apart two exchanges' books may be, per
 	// direction, on the side it trades against read at the smallest swap,
 	// before that direction stops quoting.
 	//
@@ -155,7 +155,8 @@ type Config struct {
 	// allowance can carry, and nothing is quoted. Their depth is not
 	// compared: two honest books of different depth read apart at the
 	// largest swap, and each direction pays for that at the worse one.
-	MaxVenueGap float64 `long:"maxvenuegap" description:"Following the market: how far apart Neoxa's and NonKYC's prices may be, as a fraction, before a direction stops quoting: their bids for swaps paying out SHA256 coin, their asks for the other way, read at the smallest swap. Each direction trades at whichever venue is worse for its payer at the largest swap. Default 0.04 (4%)."`
+	// Unused while NonKYC is the only exchange with a usable book.
+	MaxVenueGap float64 `long:"maxvenuegap" description:"Following the market, with a second exchange read beside NonKYC: how far apart their prices may be, as a fraction, before a direction stops quoting: their bids for swaps paying out SHA256 coin, their asks for the other way, read at the smallest swap. Each direction trades at whichever exchange is worse for its payer at the largest swap. No second exchange is read while none has a usable BTCB2 book. Default 0.04 (4%)."`
 
 	// DriftBand, DriftWiden and DriftMax price a market away from the
 	// median of its last day (the anchor): a fast move that a short window
@@ -247,8 +248,12 @@ const DefaultRateMaxAge = time.Hour
 
 // The rate sources.
 const (
+	RateSourceMarket = "market"
+	RateSourceFixed  = "fixed"
+
+	// RateSourceNeoxa is what market was called while the Neoxa exchange
+	// was its venue. Configurations that still say it follow the market.
 	RateSourceNeoxa = "neoxa"
-	RateSourceFixed = "fixed"
 )
 
 // DefaultFee is the fee each direction charges when the operator names none.
@@ -492,8 +497,8 @@ func (c *Config) resolve() resolved {
 		r.quote.MinSwapMsat = c.MinSwapMsat
 	}
 	r.rateSource = c.RateSource
-	if r.rateSource == "" {
-		r.rateSource = RateSourceNeoxa
+	if r.rateSource == "" || r.rateSource == RateSourceNeoxa {
+		r.rateSource = RateSourceMarket
 	}
 
 	// The feed's oracle measures; the fee is added per direction (see
@@ -678,10 +683,10 @@ func (c *Config) Validate() error {
 		}
 	}
 	switch c.RateSource {
-	case "", RateSourceNeoxa, RateSourceFixed:
+	case "", RateSourceMarket, RateSourceNeoxa, RateSourceFixed:
 	default:
 		return fmt.Errorf("%w: bridgerpc.ratesource is %q; it takes "+
-			"%s or %s", ErrConfig, c.RateSource, RateSourceNeoxa,
+			"%s or %s", ErrConfig, c.RateSource, RateSourceMarket,
 			RateSourceFixed)
 	}
 	if c.Spread >= maxSpread {

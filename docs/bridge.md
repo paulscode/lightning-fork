@@ -140,8 +140,9 @@ off or moving it to another SHA256 node.
 ## The rate
 
 The rate is SHA256 coin per BLAKE2b coin. By default
-(`bridgerpc.ratesource=neoxa`) the bridge reads the market every 30 seconds,
-through Tor when this node uses Tor:
+(`bridgerpc.ratesource=market`; `neoxa`, its name before the Neoxa exchange
+closed, means the same) the bridge reads the market every 30 seconds, through
+Tor when this node uses Tor:
 
 - **The price is read from order books at the largest swap**
   (`bridgerpc.maxswapmsat`): what selling that much BLAKE2b coin into the bids
@@ -153,32 +154,40 @@ through Tor when this node uses Tor:
   move is already at the new price. Books are compared
   with each other (below) at the smallest swap (`bridgerpc.minswapmsat`)
   instead: two honest books of different depth read apart at a large size.
-- **The cross-check** is Neoxa's BTCB2_USDC book over a BTC/USD price. If the
-  middles of the two Neoxa books are more than 5% apart, or the cross-check
+- **The venue** is NonKYC's BTCB2_BTC book, the only BTCB2 market with a
+  usable book since the Neoxa exchange was breached and closed.
+- **The cross-check** is NonKYC's BTCB2_USDT book over a BTC/USD price. If the
+  middles of the two NonKYC books are more than 5% apart, or the cross-check
   cannot be read, nothing is quoted.
-- **A second venue** is NonKYC's BTCB2_USDT book over the same BTC/USD price.
-  Each direction trades at whichever venue is worse for its payer, so pushing
-  BLAKE2b coin up or down on one exchange gains nothing against the bridge. If
-  the two are more than `bridgerpc.maxvenuegap` apart (4% by default) on the
-  side a direction trades against (read at the smallest swap), that
-  direction quotes nothing until they come back together; the other one goes
-  on. If NonKYC cannot be read (it refuses many Tor exits), the bridge prices
-  on Neoxa alone and says so in `rate_notes`.
+- **The outside bound** is CoinCodex's price for the coin (BTCB21 there, shown
+  as XBT), asked every five minutes, over the same BTC/USD price. CoinCodex
+  has no book to trade at, but if NonKYC's price is more than 10% from it,
+  nothing is quoted. If CoinCodex cannot be read, the fee is widened by 0.5%
+  and `rate_notes` says so.
+- **A second exchange,** once one lists BTCB2 with a usable book, is read
+  beside NonKYC. Each direction then trades at whichever exchange is worse for
+  its payer, so pushing BLAKE2b coin up or down on one exchange gains nothing
+  against the bridge, and if the two are more than `bridgerpc.maxvenuegap`
+  apart (4% by default) on the side a direction trades against (read at the
+  smallest swap), that direction quotes nothing until they come back
+  together. With one exchange only, keep the largest swap within what its
+  book holds near the middle price.
 - **BTC/USD** is CoinGecko's, asked at most every five minutes, or
   mempool.space's when CoinGecko does not answer. Only when neither has
-  answered for fifteen minutes is Neoxa's own BTC_USDC market used, with the
+  answered for fifteen minutes is NonKYC's own BTC_USDT market used, with the
   fee widened by 0.5%.
-- **No market, no quotes.** With no reading in the last 90 seconds, or with
-  Neoxa's ticker and book both unchanged for five minutes, nothing is quoted. A move of 10% within
-  ten minutes (the most the fee widens for) stops quoting for half an hour.
+- **No market, no quotes.** With no reading in the last 90 seconds, with
+  NonKYC's book answered from more than five minutes ago, or with its
+  BTCB2_BTC market paused, nothing is quoted. A move of 10% within ten
+  minutes (the most the fee widens for) stops quoting for half an hour.
 - **What a reading cannot vouch for widens the fee rather than stopping the
   bridge.** A book that holds less than the largest swap is priced at what it
-  holds, with the fee widened by up to 5% for the rest. A venue whose book
-  carries no time of its own, or has not changed at all in ten minutes while
-  the other venue moved, or Neoxa's ticker stopped while its book goes on
-  changing, widens the fee by 0.5%.
+  holds, with the fee widened by up to 5% for the rest. A book that carries no
+  time of its own, or has not changed at all in ten minutes while the other
+  book moved, or a market that cannot be read to confirm it is trading, widens
+  the fee by 0.5%.
 - **The day's median.** The bridge keeps the median of the last 24 hours
-  (started from Neoxa's hourly candles, so a restarted node has it at once).
+  (started from NonKYC's hourly candles, so a restarted node has it at once).
   When the price is more than `bridgerpc.drift.band` (10%) from it, the
   direction that buys BLAKE2b coin at that price (toSHA256 above the median,
   toBLAKE2b below it) has its fee widened by `bridgerpc.drift.widen` (a
@@ -205,7 +214,7 @@ through Tor when this node uses Tor:
   the market moved against the bridge by more than half the quote's fee since
   it was quoted, the payment is given back instead of paid out.
 
-`lncli bridge status` shows the rate (the middle of Neoxa's book), the
+`lncli bridge status` shows the rate (the middle of NonKYC's book), the
 cross-check (`rate_cross_check`), the market's movement (`rate_volatility`),
 what widened the fee or is missing from the reading (`rate_notes`) and, when a
 direction or the whole bridge quotes nothing, why.
@@ -223,8 +232,8 @@ mainnet the node refuses `ratesource=fixed` at startup: a posted rate that has
 drifted past the fee is drained by whoever notices, and the bridge cannot
 tell, since the rate it checks against is that same number.
 
-Payers' wallets check every quote against the market, the worse of Neoxa and
-NonKYC for the payer, and by default refuse one more than 5% above it
+Payers' wallets check every quote against the market, NonKYC's BTCB2_BTC book,
+and by default refuse one more than 5% above it
 (widened by the last hour's range, half the book's spread, and what the
 quote's spread is above 1.5%, at most 5%), so a rate set far from the market
 is refused rather than paid.
