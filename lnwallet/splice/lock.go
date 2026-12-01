@@ -539,15 +539,19 @@ func (m *Machine) restore() error {
 		return nil
 	}
 	// The latest is the one not yet signed both ways, if any (only the
-	// latest can be); else the highest fee rate, then the highest fee.
-	// Equal ones were both signed and published: either does.
+	// latest can be); else the highest fee rate, then the one agreed
+	// last, then the highest fee. Equal ones were both signed and
+	// published: either does.
 	sort.SliceStable(attempts, func(i, j int) bool {
 		si, sj := signedBoth(attempts[i]), signedBoth(attempts[j])
+		ai, aj := attempts[i].agreedAt, attempts[j].agreedAt
 		switch {
 		case si != sj:
 			return si
 		case attempts[i].feeRate != attempts[j].feeRate:
 			return attempts[i].feeRate < attempts[j].feeRate
+		case !ai.IsZero() && !aj.IsZero() && !ai.Equal(aj):
+			return ai.Before(aj)
 		default:
 			return attempts[i].res.Fee < attempts[j].res.Fee
 		}

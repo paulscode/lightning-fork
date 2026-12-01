@@ -193,6 +193,25 @@ func rbfPair(t *testing.T, h *acceptorHarness) (*aliceSplice,
 	return first, second
 }
 
+// rewriteNegotiation changes the recorded negotiation of a splice attempt.
+func rewriteNegotiation(t *testing.T, state *channeldb.OpenChannel,
+	txid [32]byte, f func(*channeldb.SpliceNegotiation)) {
+
+	t.Helper()
+
+	records, err := state.SpliceRecords()
+	require.NoError(t, err)
+	for _, r := range records {
+		if r.Txid() == txid && r.Negotiation != nil {
+			f(r.Negotiation)
+			require.NoError(t, state.PutSpliceRecord(r))
+
+			return
+		}
+	}
+	t.Fatalf("no record of splice %x", txid)
+}
+
 // lockOn confirms txid to our depth and completes the lock with Alice's
 // splice_locked.
 func lockOn(t *testing.T, h *acceptorHarness, s *aliceSplice) {
@@ -336,6 +355,41 @@ func TestAcceptSpliceReplaced(t *testing.T) {
 
 		// The original confirms: the restarted machine follows it.
 		lockOn(t, h, first)
+	})
+
+	// Two attempts at the same fee rate: the restarted machine takes the
+	// one agreed last for the splice, as before the restart, whichever
+	// pays the higher fee.
+	t.Run("after a restart, equal fee rates", func(t *testing.T) {
+		t.Parallel()
+
+		h := newAcceptorHarness(t)
+		first, second := rbfPair(t, h)
+		state := h.bob.State()
+		var rate uint64
+		rewriteNegotiation(t, state, second.res.Tx.TxHash(),
+			func(n *channeldb.SpliceNegotiation) {
+				n.AgreedAt = 2_000
+				rate = n.FeeRate
+			})
+		rewriteNegotiation(t, state, first.res.Tx.TxHash(),
+			func(n *channeldb.SpliceNegotiation) {
+				n.FeeRate = rate
+				n.AgreedAt = 3_000
+			})
+
+		restarted := NewMachine(h.machine.cfg)
+		startReestablished(t, restarted)
+		t.Cleanup(restarted.Stop)
+		h.machine.Stop()
+		h.machine = restarted
+
+		restarted.mu.Lock()
+		latest, replaced := restarted.active, restarted.active.replaced
+		restarted.mu.Unlock()
+		require.Equal(t, first.res.Tx.TxHash(), latest.txid)
+		require.Len(t, replaced, 1)
+		require.Equal(t, second.res.Tx.TxHash(), replaced[0].txid)
 	})
 
 	// The original confirmed and adopted over its replacement before a
