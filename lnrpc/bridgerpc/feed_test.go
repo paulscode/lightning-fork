@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,9 +25,7 @@ import (
 // started with the bridge on follows the market, and the tests that need a
 // market give the feed one of their own (testFeed).
 func TestMain(m *testing.M) {
-	marketFetch = func(func(string, string, time.Duration) (net.Conn,
-		error)) fetchFunc {
-
+	marketFetch = func(*routes) fetchFunc {
 		return func(context.Context, string) ([]byte, error) {
 			return nil, errors.New("tests do not reach the network")
 		}
@@ -234,7 +231,7 @@ func testFeed(t *testing.T, m *market) *feed {
 func testFeedWith(t *testing.T, m *market, p feedPolicy) *feed {
 	t.Helper()
 
-	f, err := newFeed(p, nil)
+	f, err := newFeed(p, feedNet{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1405,7 +1402,8 @@ func TestTheFeedDoesNotNameItself(t *testing.T) {
 		}))
 	defer srv.Close()
 
-	if _, err := httpFetch(nil)(context.Background(), srv.URL); err != nil {
+	rs := newRoutes(feedNet{}, feedFallback{})
+	if _, err := rs.fetch(context.Background(), srv.URL); err != nil {
 		t.Fatal(err)
 	}
 	got := <-ua

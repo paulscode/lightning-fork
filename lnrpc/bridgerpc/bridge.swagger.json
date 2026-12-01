@@ -592,6 +592,10 @@
             "type": "string"
           },
           "description": "Following the market: what the reading lacks, and what widened the fee,\nwhile the bridge still quotes. For example, CoinCodex's price not being\nread to bound the market's, a venue's book without a time of its own, a\nbook too thin for the largest swap, or the market far from its last day's\nmedian."
+        },
+        "market_route": {
+          "type": "string",
+          "description": "Following the market: how NonKYC's BTCB2_BTC book, the price, was last\nread, or its BTCB2_USDT book, the cross-check, when that went worse. \"tor\"\nover Tor; \"direct\" directly (or tried to), by a node that does not use Tor;\n\"fallback\" not over Tor, which could not reach it, but as\nbridgerpc.feedfallback allows (directly or through the operator's proxy);\n\"tor_failed\" not at all, Tor could not reach it and no fallback is allowed\n(NonKYC may be refusing Tor, or be down); \"all_failed\" not at all, neither\nTor nor the fallback could. Empty before the first read."
         }
       }
     },

@@ -497,7 +497,17 @@ type StatusResponse struct {
 	//read to bound the market's, a venue's book without a time of its own, a
 	//book too thin for the largest swap, or the market far from its last day's
 	//median.
-	RateNotes     []string `protobuf:"bytes,16,rep,name=rate_notes,json=rateNotes,proto3" json:"rate_notes,omitempty"`
+	RateNotes []string `protobuf:"bytes,16,rep,name=rate_notes,json=rateNotes,proto3" json:"rate_notes,omitempty"`
+	//
+	//Following the market: how NonKYC's BTCB2_BTC book, the price, was last
+	//read, or its BTCB2_USDT book, the cross-check, when that went worse. "tor"
+	//over Tor; "direct" directly (or tried to), by a node that does not use Tor;
+	//"fallback" not over Tor, which could not reach it, but as
+	//bridgerpc.feedfallback allows (directly or through the operator's proxy);
+	//"tor_failed" not at all, Tor could not reach it and no fallback is allowed
+	//(NonKYC may be refusing Tor, or be down); "all_failed" not at all, neither
+	//Tor nor the fallback could. Empty before the first read.
+	MarketRoute   string `protobuf:"bytes,17,opt,name=market_route,json=marketRoute,proto3" json:"market_route,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -642,6 +652,13 @@ func (x *StatusResponse) GetRateNotes() []string {
 		return x.RateNotes
 	}
 	return nil
+}
+
+func (x *StatusResponse) GetMarketRoute() string {
+	if x != nil {
+		return x.MarketRoute
+	}
+	return ""
 }
 
 type Sha256Node struct {
@@ -1296,7 +1313,7 @@ const file_bridgerpc_bridge_proto_rawDesc = "" +
 	"\rincoming_msat\x18\x03 \x01(\x04R\fincomingMsat\x12#\n" +
 	"\routgoing_msat\x18\x04 \x01(\x04R\foutgoingMsat\x12\x1a\n" +
 	"\bpreimage\x18\x05 \x01(\fR\bpreimage\"\x0f\n" +
-	"\rStatusRequest\"\xc6\x04\n" +
+	"\rStatusRequest\"\xe9\x04\n" +
 	"\x0eStatusResponse\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1e\n" +
 	"\n" +
@@ -1321,7 +1338,8 @@ const file_bridgerpc_bridge_proto_rawDesc = "" +
 	"\rfee_to_sha256\x18\x0e \x01(\x01R\vfeeToSha256\x12$\n" +
 	"\x0efee_to_blake2b\x18\x0f \x01(\x01R\ffeeToBlake2b\x12\x1d\n" +
 	"\n" +
-	"rate_notes\x18\x10 \x03(\tR\trateNotes\"\xbb\x04\n" +
+	"rate_notes\x18\x10 \x03(\tR\trateNotes\x12!\n" +
+	"\fmarket_route\x18\x11 \x01(\tR\vmarketRoute\"\xbb\x04\n" +
 	"\n" +
 	"Sha256Node\x12\x12\n" +
 	"\x04mode\x18\x01 \x01(\tR\x04mode\x12\x14\n" +

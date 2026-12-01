@@ -183,6 +183,24 @@ Tor when this node uses Tor:
   NonKYC's book answered from more than five minutes ago, or with its
   BTCB2_BTC market paused, nothing is quoted. A move of 10% within ten
   minutes (the most the fee widens for) stops quoting for half an hour.
+- **Reading over Tor.** A node that uses Tor reads every source through it,
+  even with `tor.skip-proxy-for-clearnet-targets` set, so an exchange polled
+  all day is not handed the address of a node holding a bridge's funds. A read
+  that fails over Tor is made again at once on a new circuit, which most
+  likely leaves through another exit. If that fails too, NonKYC and CoinCodex
+  are read another way only if you allow it with `bridgerpc.feedfallback`:
+  `direct` (they see this node's IP address) or `socks5://host:port` (they see
+  your proxy's, a VPN's for instance; a user and password go before the host,
+  `socks5://user:password@host:port`, with characters other than letters,
+  digits and `-._~!$&()*+,=` written `%XX`). The fallback is used whenever Tor
+  cannot read them, whatever the reason, so while NonKYC itself is down every
+  read tries it too. A redirect is followed around Tor only to NonKYC or
+  CoinCodex. It is off by default, and then the bridge quotes nothing while
+  Tor cannot reach NonKYC, and Status says so:
+  `market_route` is `tor_failed`, and the refusal names the setting. With the
+  fallback in use, `market_route` is `fallback` and `rate_notes` says how the
+  book was read. CoinGecko and mempool.space are only ever read over Tor;
+  NonKYC's own BTC/USD stands in for them.
 - **What a reading cannot vouch for widens the fee rather than stopping the
   bridge.** A book that holds less than the largest swap is priced at what it
   holds, with the fee widened by up to 5% for the rest. A book that carries no

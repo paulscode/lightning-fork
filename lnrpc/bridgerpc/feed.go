@@ -8,10 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
-	"net"
-	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -245,8 +242,15 @@ const (
 	// feedInterval is how often the market is read.
 	feedInterval = 30 * time.Second
 
-	// feedTimeout bounds one reading of every source.
+	// feedTimeout bounds one round of reading every source at once, each
+	// way to read it included (see routes.fetch).
 	feedTimeout = 20 * time.Second
+
+	// feedFollowTimeout is kept on top of it for the reads that follow
+	// the round when they are due, BTC/USD and the day's candles: a round
+	// that used all of its time, Tor hanging until the fallback read the
+	// book, must not leave them none.
+	feedFollowTimeout = 10 * time.Second
 
 	// smoothWindow is how far back readings are taken into the median
 	// the bridge trades at: the last three or four. A median, not an
@@ -357,12 +361,20 @@ type feedPolicy struct {
 	// excess is added to the fee, and past driftMax the direction that
 	// would buy at the moved price stops quoting.
 	driftBand, driftWiden, driftMax float64
+
+	// fallback is how to read NonKYC and CoinCodex when Tor cannot
+	// (bridgerpc.feedfallback): not at all unless the operator allows it.
+	fallback feedFallback
 }
 
 // feed follows the market.
 type feed struct {
 	fetch fetchFunc
 	now   func() time.Time
+
+	// routes is how fetch reaches the market, and how each source was
+	// last read.
+	routes *routes
 
 	policy feedPolicy
 	oracle *rate.Oracle
@@ -477,72 +489,27 @@ type stuckBook struct {
 	same time.Time
 }
 
-// newFeed builds a feed reading through dial: the node's own dialler, so that
-// a node set to reach the world through Tor reads the market through Tor too.
-// Nil dials directly.
-func newFeed(policy feedPolicy,
-	dial func(network, address string, timeout time.Duration) (net.Conn,
-		error)) (*feed, error) {
-
+// newFeed builds a feed reading through n: the node's own way, so that a node
+// set to reach the world through Tor reads the market through Tor too, with
+// the operator's fallback (policy.fallback) when Tor cannot. A zero n dials
+// directly.
+func newFeed(policy feedPolicy, n feedNet) (*feed, error) {
 	oracle, err := rate.New(policy.rate)
 	if err != nil {
 		return nil, err
 	}
+	rs := newRoutes(n, policy.fallback)
 
 	return &feed{
-		fetch: marketFetch(dial), now: time.Now, policy: policy,
-		oracle: oracle, second: secondVenue,
+		fetch: marketFetch(rs), routes: rs, now: time.Now,
+		policy: policy, oracle: oracle, second: secondVenue,
 	}, nil
 }
 
-// marketFetch builds what the feed reads with: httpFetch, except in tests,
+// marketFetch builds what the feed reads with: rs's fetch, except in tests,
 // which must not reach the network.
-var marketFetch = httpFetch
-
-// httpFetch reads URLs over dial.
-func httpFetch(dial func(network, address string,
-	timeout time.Duration) (net.Conn, error)) fetchFunc {
-
-	transport := &http.Transport{
-		TLSHandshakeTimeout: feedTimeout,
-		MaxIdleConns:        4,
-		IdleConnTimeout:     2 * feedInterval,
-	}
-	if dial != nil {
-		transport.DialContext = func(ctx context.Context, network,
-			address string) (net.Conn, error) {
-
-			timeout := feedTimeout
-			if d, ok := ctx.Deadline(); ok {
-				timeout = time.Until(d)
-			}
-
-			return dial(network, address, timeout)
-		}
-	}
-	client := &http.Client{Transport: transport, Timeout: feedTimeout}
-
-	return func(ctx context.Context, url string) ([]byte, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url,
-			nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("User-Agent", feedUserAgent)
-		req.Header.Set("Accept", "application/json")
-
-		resp, err := client.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-		}
-
-		return io.ReadAll(io.LimitReader(resp.Body, maxFeedBody))
-	}
+var marketFetch = func(rs *routes) fetchFunc {
+	return rs.fetch
 }
 
 // run reads the market until ctx ends.
@@ -566,7 +533,7 @@ func (f *feed) read(ctx context.Context) {
 	f.measureMu.Lock()
 	defer f.measureMu.Unlock()
 
-	ctx, cancel := context.WithTimeout(ctx, feedTimeout)
+	ctx, cancel := context.WithTimeout(ctx, feedTimeout+feedFollowTimeout)
 	defer cancel()
 
 	p, cross, err, unsafe := f.measure(ctx)
@@ -686,7 +653,9 @@ func (f *feed) fetchAll(ctx context.Context, now time.Time) sources {
 // measure reads every source and decides.
 func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 	now := f.now()
-	src := f.fetchAll(ctx, now)
+	round, cancel := context.WithTimeout(ctx, feedTimeout)
+	src := f.fetchAll(round, now)
+	cancel()
 	p := poll{at: now}
 	note := func(extra float64, format string, args ...any) {
 		p.extra += extra
@@ -695,7 +664,8 @@ func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 
 	if src.bookErr != nil {
 		err := fmt.Errorf("%w: %s's %s market: %v",
-			errFeedUnreadable, venueDirect, pairDirect, src.bookErr)
+			errFeedUnreadable, venueDirect, pairDirect,
+			hintFor(src.bookErr))
 
 		return poll{}, 0, err, false
 	}
@@ -730,6 +700,11 @@ func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 	}
 	p.direct = read(direct)
 	p.mid = p.direct.mid()
+	if f.routes.lastRoute(nonKYCBook(pairDirect)) == routeFallback {
+		note(0, "%s's %s book was read %s, not over Tor, which "+
+			"could not reach it (bridgerpc.feedfallback)",
+			venueDirect, pairDirect, f.routes.fallback)
+	}
 	if direct.at0.IsZero() {
 		note(unverifiedSpread, "%s's %s book carries no time to "+
 			"confirm it is current; fee widened %.1f%%", venueDirect,
@@ -766,7 +741,8 @@ func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 
 	if src.crossErr != nil {
 		err := fmt.Errorf("the cross-check: %w: %s's %s market: %v",
-			errFeedUnreadable, venueDirect, pairCross, src.crossErr)
+			errFeedUnreadable, venueDirect, pairCross,
+			hintFor(src.crossErr))
 
 		return poll{}, 0, err, false
 	}
@@ -1194,7 +1170,7 @@ func (f *feed) btcUSD(ctx context.Context, now time.Time) (float64, string,
 
 	v, err := f.marketPrice(ctx, pairBTCUSDT, now)
 	if err != nil {
-		return 0, "", err
+		return 0, "", hintFor(err)
 	}
 
 	return v, "BTC/USD is " + venueDirect + "'s own " + pairBTCUSDT +
@@ -1580,4 +1556,24 @@ func (f *feed) crossCheck() float64 {
 	defer f.mu.Unlock()
 
 	return f.cross
+}
+
+// marketRoute is how NonKYC's books were last read (route*), for Status: the
+// BTCB2_BTC book, the price, unless the BTCB2_USDT book, the cross-check read
+// with it every time, went worse, so that a refusal for want of the
+// cross-check is not shown beside "tor". Empty before either has been read,
+// and for a feed that does not read the network.
+func (f *feed) marketRoute() string {
+	rank := map[string]int{
+		routeDirect: 1, routeTor: 2, routeFallback: 3,
+		routeTorFailed: 4, routeAllFailed: 5,
+	}
+	route := f.routes.lastRoute(nonKYCBook(pairDirect))
+	if cross := f.routes.lastRoute(nonKYCBook(pairCross)); rank[cross] >
+		rank[route] {
+
+		route = cross
+	}
+
+	return route
 }

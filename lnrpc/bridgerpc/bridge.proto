@@ -298,6 +298,18 @@ message StatusResponse {
     median.
     */
     repeated string rate_notes = 16;
+
+    /*
+    Following the market: how NonKYC's BTCB2_BTC book, the price, was last
+    read, or its BTCB2_USDT book, the cross-check, when that went worse. "tor"
+    over Tor; "direct" directly (or tried to), by a node that does not use Tor;
+    "fallback" not over Tor, which could not reach it, but as
+    bridgerpc.feedfallback allows (directly or through the operator's proxy);
+    "tor_failed" not at all, Tor could not reach it and no fallback is allowed
+    (NonKYC may be refusing Tor, or be down); "all_failed" not at all, neither
+    Tor nor the fallback could. Empty before the first read.
+    */
+    string market_route = 17;
 }
 
 message Sha256Node {

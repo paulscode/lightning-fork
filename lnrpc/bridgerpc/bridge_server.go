@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"sync"
@@ -336,11 +335,19 @@ func (s *Server) startMarket() {
 		return
 	}
 
-	var dial func(string, string, time.Duration) (net.Conn, error)
-	if s.cfg.Deps != nil {
-		dial = s.cfg.Deps.Dial
+	policy, net := s.cfg.resolve().market, s.cfg.feedNet()
+	switch {
+	case policy.fallback.on() && net.fresh == nil:
+		log.Infof("Bridge market rate: bridgerpc.feedfallback is " +
+			"unused: this node does not use Tor, so the market is " +
+			"read directly already")
+
+	case policy.fallback.on():
+		log.Infof("Bridge market rate: read over Tor, and %s when "+
+			"Tor cannot reach NonKYC or CoinCodex "+
+			"(bridgerpc.feedfallback)", policy.fallback)
 	}
-	market, err := newFeed(s.cfg.resolve().market, dial)
+	market, err := newFeed(policy, net)
 	if err != nil {
 		// The policy is a fixed one, checked by Validate; a service
 		// built without the feed builds its own and says why it has
@@ -1465,6 +1472,7 @@ func (s *Server) reportRate(resp *StatusResponse, svc *service) {
 	}
 	if market != nil {
 		resp.RateCrossCheck = market.crossCheck()
+		resp.MarketRoute = market.marketRoute()
 		if !setAt.IsZero() {
 			resp.RateExpiresAt = setAt.Add(res.rate.MaxAge).Unix()
 		}
