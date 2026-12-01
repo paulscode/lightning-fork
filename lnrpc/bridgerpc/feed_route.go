@@ -11,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -85,8 +87,23 @@ func (f feedFallback) String() string {
 	return "not at all"
 }
 
+// feedProxyPattern is the only form of proxy taken: socks5:// (or socks5h://),
+// an optional user and password, a host name or address, and a port. The
+// dashboards check a proxy against the same pattern before they write it, so
+// that one they accept is never refused here, which would keep LND from
+// starting. Characters in the user and password other than these are written
+// %XX.
+var feedProxyPattern = regexp.MustCompile(`^(?i:socks5h?)://` +
+	`(?:((?:[A-Za-z0-9\-._~!$&()*+,=]|%[0-9A-Fa-f]{2})+)` +
+	`(?::((?:[A-Za-z0-9\-._~!$&()*+,=]|%[0-9A-Fa-f]{2})*))?@)?` +
+	`([A-Za-z0-9](?:[A-Za-z0-9\-.]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])` +
+	`:([0-9]{1,5})/?$`)
+
+// maxProxyCredential is the longest user or password SOCKS5 carries.
+const maxProxyCredential = 255
+
 // parseFeedFallback reads bridgerpc.feedfallback: off (or nothing), direct,
-// or socks5://[user:password@]host:port.
+// or socks5://[user[:password]@]host:port.
 func parseFeedFallback(s string) (feedFallback, error) {
 	s = strings.TrimSpace(s)
 	switch strings.ToLower(s) {
@@ -97,25 +114,32 @@ func parseFeedFallback(s string) (feedFallback, error) {
 	}
 
 	bad := fmt.Errorf("%w: bridgerpc.feedfallback is off, direct or "+
-		"socks5://host:port, not %q", ErrConfig, redactURL(s))
+		"socks5://host:port (or socks5://user:password@host:port, "+
+		"with other characters than letters, digits and -._~!$&()*+,= "+
+		"in them written %%XX), not %q", ErrConfig, redactURL(s))
+	m := feedProxyPattern.FindStringSubmatch(s)
+	if m == nil {
+		return feedFallback{}, bad
+	}
+	if port, err := strconv.Atoi(m[4]); err != nil || port < 1 ||
+		port > 65535 {
+
+		return feedFallback{}, bad
+	}
 	u, err := url.Parse(s)
 	if err != nil {
-		return feedFallback{}, bad
-	}
-	scheme := strings.ToLower(u.Scheme)
-	if scheme != "socks5" && scheme != "socks5h" {
-		return feedFallback{}, bad
-	}
-	if u.Host == "" || u.Port() == "" || u.Hostname() == "" ||
-		(u.Path != "" && u.Path != "/") || u.RawQuery != "" ||
-		u.Fragment != "" {
-
 		return feedFallback{}, bad
 	}
 	fb := feedFallback{proxy: u.Host}
 	if u.User != nil {
 		pass, _ := u.User.Password()
-		fb.auth = &proxy.Auth{User: u.User.Username(), Password: pass}
+		name := u.User.Username()
+		if name == "" || len(name) > maxProxyCredential ||
+			len(pass) > maxProxyCredential {
+
+			return feedFallback{}, bad
+		}
+		fb.auth = &proxy.Auth{User: name, Password: pass}
 	}
 
 	return fb, nil
@@ -219,17 +243,36 @@ func newRoutes(n feedNet, fb feedFallback) *routes {
 	case fb.direct:
 		rs.all = append(rs.all, &feedRoute{
 			name: "directly", fallback: true,
-			client: feedClient(nil),
+			client: fallbackClient(feedClient(nil)),
 		})
 
 	case fb.proxy != "":
 		rs.all = append(rs.all, &feedRoute{
 			name: "through the proxy", fallback: true,
-			client: feedClient(socksDial(fb)),
+			client: fallbackClient(feedClient(socksDial(fb))),
 		})
 	}
 
 	return rs
+}
+
+// fallbackClient is c following a redirect only to a source the fallback is
+// for: the operator allowed NonKYC and CoinCodex to be read around Tor, not
+// wherever they send the reader.
+func fallbackClient(c *http.Client) *http.Client {
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if !usesFallback(req.URL.String()) {
+			return fmt.Errorf("not following a redirect to %s around "+
+				"Tor", req.URL.Hostname())
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+
+		return nil
+	}
+
+	return c
 }
 
 // socksDial dials through the operator's SOCKS5 proxy, which resolves the name

@@ -190,8 +190,13 @@ Tor when this node uses Tor:
   likely leaves through another exit. If that fails too, NonKYC and CoinCodex
   are read another way only if you allow it with `bridgerpc.feedfallback`:
   `direct` (they see this node's IP address) or `socks5://host:port` (they see
-  your proxy's, a VPN's for instance). It is off by default, and then the
-  bridge quotes nothing while Tor cannot reach NonKYC, and Status says so:
+  your proxy's, a VPN's for instance; a user and password go before the host,
+  `socks5://user:password@host:port`, with characters other than letters,
+  digits and `-._~!$&()*+,=` written `%XX`). The fallback is used whenever Tor
+  cannot read them, whatever the reason, so while NonKYC itself is down every
+  read tries it too. A redirect is followed around Tor only to NonKYC or
+  CoinCodex. It is off by default, and then the bridge quotes nothing while
+  Tor cannot reach NonKYC, and Status says so:
   `market_route` is `tor_failed`, and the refusal names the setting. With the
   fallback in use, `market_route` is `fallback` and `rate_notes` says how the
   book was read. CoinGecko and mempool.space are only ever read over Tor;

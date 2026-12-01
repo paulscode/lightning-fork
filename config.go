@@ -2584,6 +2584,16 @@ func configToFlatMap(cfg Config) (map[string]string,
 			}
 		}
 
+		// A proxy's user and password (bridgerpc.feedfallback), its
+		// address kept.
+		if i := strings.LastIndex(value, "@"); i >= 0 &&
+			strings.HasSuffix(key, "feedfallback") {
+
+			scheme, _, _ := strings.Cut(value, "://")
+
+			return scheme + "://[redacted]" + value[i:]
+		}
+
 		return value
 	}
 

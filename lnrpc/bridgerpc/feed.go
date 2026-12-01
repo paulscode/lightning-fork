@@ -242,8 +242,15 @@ const (
 	// feedInterval is how often the market is read.
 	feedInterval = 30 * time.Second
 
-	// feedTimeout bounds one reading of every source.
+	// feedTimeout bounds one round of reading every source at once, each
+	// way to read it included (see routes.fetch).
 	feedTimeout = 20 * time.Second
+
+	// feedFollowTimeout is kept on top of it for the reads that follow
+	// the round when they are due, BTC/USD and the day's candles: a round
+	// that used all of its time, Tor hanging until the fallback read the
+	// book, must not leave them none.
+	feedFollowTimeout = 10 * time.Second
 
 	// smoothWindow is how far back readings are taken into the median
 	// the bridge trades at: the last three or four. A median, not an
@@ -526,7 +533,7 @@ func (f *feed) read(ctx context.Context) {
 	f.measureMu.Lock()
 	defer f.measureMu.Unlock()
 
-	ctx, cancel := context.WithTimeout(ctx, feedTimeout)
+	ctx, cancel := context.WithTimeout(ctx, feedTimeout+feedFollowTimeout)
 	defer cancel()
 
 	p, cross, err, unsafe := f.measure(ctx)
@@ -646,7 +653,9 @@ func (f *feed) fetchAll(ctx context.Context, now time.Time) sources {
 // measure reads every source and decides.
 func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 	now := f.now()
-	src := f.fetchAll(ctx, now)
+	round, cancel := context.WithTimeout(ctx, feedTimeout)
+	src := f.fetchAll(round, now)
+	cancel()
 	p := poll{at: now}
 	note := func(extra float64, format string, args ...any) {
 		p.extra += extra
@@ -732,7 +741,8 @@ func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 
 	if src.crossErr != nil {
 		err := fmt.Errorf("the cross-check: %w: %s's %s market: %v",
-			errFeedUnreadable, venueDirect, pairCross, src.crossErr)
+			errFeedUnreadable, venueDirect, pairCross,
+			hintFor(src.crossErr))
 
 		return poll{}, 0, err, false
 	}
@@ -1160,7 +1170,7 @@ func (f *feed) btcUSD(ctx context.Context, now time.Time) (float64, string,
 
 	v, err := f.marketPrice(ctx, pairBTCUSDT, now)
 	if err != nil {
-		return 0, "", err
+		return 0, "", hintFor(err)
 	}
 
 	return v, "BTC/USD is " + venueDirect + "'s own " + pairBTCUSDT +

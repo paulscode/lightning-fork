@@ -36,6 +36,9 @@ func TestFeedFallbackParses(t *testing.T) {
 			in:    "socks5://me:secret@10.0.0.2:9999",
 			proxy: "10.0.0.2:9999", user: "me",
 		},
+		{in: "socks5://[::1]:1080", proxy: "[::1]:1080"},
+		{in: "socks5://vpn-1.lan:65535", proxy: "vpn-1.lan:65535"},
+		{in: "socks5://me@h:1", proxy: "h:1"},
 	} {
 		fb, err := parseFeedFallback(c.in)
 		if err != nil {
@@ -65,6 +68,14 @@ func TestFeedFallbackParses(t *testing.T) {
 		"socks5://:1080", "socks5://127.0.0.1:1080/x",
 		"socks5://127.0.0.1:1080?a=b", "127.0.0.1:1080",
 		"socks5://me:secret@127.0.0.1",
+		// What a browser's URL parser takes and Go's does not, which
+		// the dashboards must refuse too.
+		"socks5://vpn:p^ss@10.0.0.2:1080", "socks5://u:50%off@h:1",
+		"socks5://h{:1", "socks5://u:p|w@h:1", "socks5://u:p[w@h:1",
+		// What Go's takes and cannot be dialled.
+		"socks5://:secret@h:1", "socks5://h:0", "socks5://h:99999",
+		"socks5://h:1080:2", "socks5://h:1080#", "socks5://-h:1",
+		"socks5://" + strings.Repeat("u", 256) + ":p@h:1",
 	} {
 		_, err := parseFeedFallback(in)
 		if !errors.Is(err, ErrConfig) {
@@ -428,5 +439,65 @@ func TestTorIsGivenMostOfTheTime(t *testing.T) {
 			t.Errorf("%v over %d ways: %v, wanted %v", c.left,
 				len(c.ways), got, c.want)
 		}
+	}
+}
+
+// Credentials with other characters, written %XX, are read decoded.
+func TestFeedFallbackDecodesCredentials(t *testing.T) {
+	fb, err := parseFeedFallback("socks5://me%40home:p%5Ess%20w@h:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fb.auth.User != "me@home" || fb.auth.Password != "p^ss w" {
+		t.Errorf("credentials %+v", fb.auth)
+	}
+}
+
+// Read around Tor, a redirect is followed only to a source the fallback is
+// for.
+func TestTheFallbackFollowsNoRedirectElsewhere(t *testing.T) {
+	var elsewhere atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			switch r.Host {
+			case "api.nonkyc.io":
+				http.Redirect(w, r,
+					"http://tracker.example/x", http.StatusFound)
+			case "coincodex.com":
+				http.Redirect(w, r,
+					"http://api.nonkyc.io/moved", http.StatusFound)
+			default:
+				elsewhere.Add(1)
+				fmt.Fprint(w, "{}")
+			}
+		}))
+	defer srv.Close()
+	to := func(network, _ string, timeout time.Duration) (net.Conn,
+		error) {
+
+		return net.DialTimeout(network, srv.Listener.Addr().String(),
+			timeout)
+	}
+	rs := withFallback(feedNet{dial: refused, fresh: refused},
+		feedFallback{direct: true}, to)
+	for _, r := range rs.all {
+		if r.fallback {
+			r.client = fallbackClient(feedClient(to))
+		}
+	}
+	if _, err := fetchIn(t, rs, testNonKYC, 5*time.Second); err == nil ||
+		!strings.Contains(err.Error(), "not following a redirect") {
+
+		t.Fatalf("followed: %v", err)
+	}
+	if elsewhere.Load() != 0 {
+		t.Fatal("reached the redirect's host around Tor")
+	}
+	// CoinCodex to NonKYC is followed, and NonKYC redirects again, away.
+	if _, err := fetchIn(t, rs, testCoinCodex, 5*time.Second); err == nil {
+		t.Fatal("followed")
+	}
+	if elsewhere.Load() != 0 {
+		t.Fatal("reached the redirect's host around Tor")
 	}
 }
