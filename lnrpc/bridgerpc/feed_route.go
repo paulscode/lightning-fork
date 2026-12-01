@@ -147,18 +147,17 @@ func parseFeedFallback(s string) (feedFallback, error) {
 	return fb, nil
 }
 
-// redactURL is s without a password, for an error message.
+// redactURL is s without a user or password, for an error message.
 func redactURL(s string) string {
-	u, err := url.Parse(s)
-	if err != nil || u.User == nil {
-		if i := strings.LastIndex(s, "@"); i >= 0 {
-			return "…" + s[i:]
+	if i := strings.LastIndex(s, "@"); i >= 0 {
+		if j := strings.Index(s, "://"); j >= 0 && j < i {
+			return s[:j+3] + "[redacted]" + s[i:]
 		}
 
-		return s
+		return "[redacted]" + s[i:]
 	}
 
-	return u.Redacted()
+	return s
 }
 
 // usesFallback says whether a source may be read through the fallback: the

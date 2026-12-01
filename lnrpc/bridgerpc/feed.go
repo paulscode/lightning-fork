@@ -1558,9 +1558,22 @@ func (f *feed) crossCheck() float64 {
 	return f.cross
 }
 
-// marketRoute is how NonKYC's BTCB2_BTC book, the price, was last read
-// (route*), for Status: empty before it has been, and for a feed that does not
-// read the network.
+// marketRoute is how NonKYC's books were last read (route*), for Status: the
+// BTCB2_BTC book, the price, unless the BTCB2_USDT book, the cross-check read
+// with it every time, went worse, so that a refusal for want of the
+// cross-check is not shown beside "tor". Empty before either has been read,
+// and for a feed that does not read the network.
 func (f *feed) marketRoute() string {
-	return f.routes.lastRoute(nonKYCBook(pairDirect))
+	rank := map[string]int{
+		routeDirect: 1, routeTor: 2, routeFallback: 3,
+		routeTorFailed: 4, routeAllFailed: 5,
+	}
+	route := f.routes.lastRoute(nonKYCBook(pairDirect))
+	if cross := f.routes.lastRoute(nonKYCBook(pairCross)); rank[cross] >
+		rank[route] {
+
+		route = cross
+	}
+
+	return route
 }

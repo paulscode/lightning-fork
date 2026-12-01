@@ -500,8 +500,8 @@ type StatusResponse struct {
 	RateNotes []string `protobuf:"bytes,16,rep,name=rate_notes,json=rateNotes,proto3" json:"rate_notes,omitempty"`
 	//
 	//Following the market: how NonKYC's BTCB2_BTC book, the price, was last
-	//read. "tor" over Tor; "direct" directly (or tried to), by a node that does
-	//not use Tor;
+	//read, or its BTCB2_USDT book, the cross-check, when that went worse. "tor"
+	//over Tor; "direct" directly (or tried to), by a node that does not use Tor;
 	//"fallback" not over Tor, which could not reach it, but as
 	//bridgerpc.feedfallback allows (directly or through the operator's proxy);
 	//"tor_failed" not at all, Tor could not reach it and no fallback is allowed

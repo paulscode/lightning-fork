@@ -83,7 +83,8 @@ func TestFeedFallbackParses(t *testing.T) {
 
 			continue
 		}
-		if strings.Contains(err.Error(), "secret") {
+		if strings.Contains(err.Error(), "secret") ||
+			strings.Contains(err.Error(), "me:") {
 			t.Errorf("%q: the error shows the password: %v", in, err)
 		}
 	}
@@ -499,5 +500,22 @@ func TestTheFallbackFollowsNoRedirectElsewhere(t *testing.T) {
 	}
 	if elsewhere.Load() != 0 {
 		t.Fatal("reached the redirect's host around Tor")
+	}
+}
+
+// Status shows the worse of the two books' routes, so a refusal for want of
+// the cross-check is not shown beside "tor".
+func TestTheMarketRouteIsTheWorseBook(t *testing.T) {
+	m := newMarket(feedStart)
+	f := testFeed(t, m)
+	f.routes = newRoutes(feedNet{dial: refused, fresh: refused},
+		feedFallback{})
+	f.routes.recordState(nonKYCBook(pairDirect), routeTor)
+	if got := f.marketRoute(); got != routeTor {
+		t.Fatalf("route %q", got)
+	}
+	f.routes.recordState(nonKYCBook(pairCross), routeTorFailed)
+	if got := f.marketRoute(); got != routeTorFailed {
+		t.Fatalf("route %q", got)
 	}
 }
