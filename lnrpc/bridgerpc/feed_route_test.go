@@ -519,3 +519,74 @@ func TestTheMarketRouteIsTheWorseBook(t *testing.T) {
 		t.Fatalf("route %q", got)
 	}
 }
+
+// A proxy that accepts and never answers holds nothing once the read gives
+// up: the SOCKS handshake ends with the read's context.
+func TestAStalledProxyHoldsNothing(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	var open atomic.Int32
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			open.Add(1)
+			go func() {
+				// Never answers; counts the connection closed
+				// once the reader gives up.
+				buf := make([]byte, 64)
+				for {
+					if _, err := c.Read(buf); err != nil {
+						open.Add(-1)
+						c.Close()
+
+						return
+					}
+				}
+			}()
+		}
+	}()
+
+	fb, err := parseFeedFallback("socks5://" + l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := newRoutes(feedNet{dial: refused, fresh: refused}, fb)
+	for i := 0; i < 5; i++ {
+		if _, err := fetchIn(t, rs, testNonKYC,
+			300*time.Millisecond); err == nil {
+
+			t.Fatal("read through a proxy that never answers")
+		}
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for open.Load() != 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := open.Load(); n != 0 {
+		t.Fatalf("%d connections to the proxy still open", n)
+	}
+}
+
+// A network error's text names no address.
+func TestRouteErrorsNameNoAddress(t *testing.T) {
+	err := &net.OpError{
+		Op: "read", Net: "tcp",
+		Source: &net.TCPAddr{IP: net.IPv4(203, 0, 113, 7), Port: 51000},
+		Addr:   &net.TCPAddr{IP: net.IPv4(198, 51, 100, 9), Port: 443},
+		Err:    errors.New("connection reset by peer"),
+	}
+	wrapped := fmt.Errorf("Get %q: %w", testNonKYC, err)
+	got := withoutAddresses(wrapped)
+	if strings.Contains(got, "203.0.113.7") ||
+		strings.Contains(got, "198.51.100.9") ||
+		got != "read: connection reset by peer" {
+
+		t.Errorf("%q", got)
+	}
+}

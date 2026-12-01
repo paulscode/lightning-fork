@@ -250,7 +250,7 @@ func newRoutes(n feedNet, fb feedFallback) *routes {
 	case fb.proxy != "":
 		rs.all = append(rs.all, &feedRoute{
 			name: "through the proxy", fallback: true,
-			client: fallbackClient(feedClient(socksDial(fb))),
+			client: fallbackClient(feedContextClient(socksDial(fb))),
 		})
 	}
 
@@ -277,39 +277,57 @@ func fallbackClient(c *http.Client) *http.Client {
 }
 
 // socksDial dials through the operator's SOCKS5 proxy, which resolves the name
-// itself, so that this node's resolver is not asked either.
-func socksDial(fb feedFallback) dialFunc {
-	return func(network, address string, timeout time.Duration) (net.Conn,
+// itself, so that this node's resolver is not asked either. With the read's
+// context, so that the handshake ends with it: a proxy that accepts and never
+// answers would otherwise hold a goroutine and a connection for every read.
+func socksDial(fb feedFallback) contextDial {
+	return func(ctx context.Context, network, address string) (net.Conn,
 		error) {
 
-		d, err := proxy.SOCKS5("tcp", fb.proxy, fb.auth,
-			&net.Dialer{Timeout: timeout})
+		d, err := proxy.SOCKS5("tcp", fb.proxy, fb.auth, &net.Dialer{})
 		if err != nil {
 			return nil, err
 		}
+		cd, ok := d.(proxy.ContextDialer)
+		if !ok {
+			return nil, errors.New("the SOCKS5 dialer takes no context")
+		}
 
-		return d.Dial(network, address)
+		return cd.DialContext(ctx, network, address)
 	}
 }
 
+// contextDial dials an address within ctx.
+type contextDial func(ctx context.Context, network, address string) (
+	net.Conn, error)
+
 // feedClient is an HTTP client dialling with dial, directly when nil.
 func feedClient(dial dialFunc) *http.Client {
+	if dial == nil {
+		return feedContextClient(nil)
+	}
+
+	return feedContextClient(func(ctx context.Context, network,
+		address string) (net.Conn, error) {
+
+		timeout := feedTimeout
+		if d, ok := ctx.Deadline(); ok {
+			timeout = time.Until(d)
+		}
+
+		return dial(network, address, timeout)
+	})
+}
+
+// feedContextClient is an HTTP client dialling with dial, directly when nil.
+func feedContextClient(dial contextDial) *http.Client {
 	transport := &http.Transport{
 		TLSHandshakeTimeout: feedTimeout,
 		MaxIdleConns:        4,
 		IdleConnTimeout:     2 * feedInterval,
 	}
 	if dial != nil {
-		transport.DialContext = func(ctx context.Context, network,
-			address string) (net.Conn, error) {
-
-			timeout := feedTimeout
-			if d, ok := ctx.Deadline(); ok {
-				timeout = time.Until(d)
-			}
-
-			return dial(network, address, timeout)
-		}
+		transport.DialContext = dial
 	}
 
 	return &http.Client{Transport: transport, Timeout: feedTimeout}
@@ -369,7 +387,8 @@ func (rs *routes) fetch(ctx context.Context, rawURL string) ([]byte, error) {
 			return body, nil
 		}
 		r.client.CloseIdleConnections()
-		errs = append(errs, fmt.Sprintf("%s: %v", r.name, err))
+		errs = append(errs, fmt.Sprintf("%s: %v", r.name,
+			withoutAddresses(err)))
 		if ctx.Err() != nil {
 			break
 		}
@@ -423,6 +442,19 @@ func share(left time.Duration, ways []*feedRoute) time.Duration {
 	}
 
 	return left / time.Duration(n)
+}
+
+// withoutAddresses is err's text without the addresses a network error names:
+// read around Tor, the local one is this node's own, or the proxy's, which
+// Status, the log and getdebuginfo would otherwise show to anyone allowed to
+// read them.
+func withoutAddresses(err error) string {
+	var op *net.OpError
+	if errors.As(err, &op) && op.Err != nil {
+		return op.Op + ": " + withoutAddresses(op.Err)
+	}
+
+	return err.Error()
 }
 
 // routeError is a source no way could read.

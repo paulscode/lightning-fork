@@ -195,7 +195,9 @@ Tor when this node uses Tor:
   digits and `-._~!$&()*+,=` written `%XX`). The fallback is used whenever Tor
   cannot read them, whatever the reason, so while NonKYC itself is down every
   read tries it too. A redirect is followed around Tor only to NonKYC or
-  CoinCodex. It is off by default, and then the bridge quotes nothing while
+  CoinCodex. SOCKS5 sends its user and password in the clear, along with the
+  names of the sites read, so use a proxy on your own network or reached
+  through a tunnel, not one across the internet. It is off by default, and then the bridge quotes nothing while
   Tor cannot reach NonKYC, and Status says so:
   `market_route` is `tor_failed`, and the refusal names the setting. With the
   fallback in use, `market_route` is `fallback` and `rate_notes` says how the
