@@ -520,8 +520,9 @@ func (m *Machine) restore() error {
 	var (
 		attempts []*active
 
-		// The splice's last attempt agreed, dead ones included: a
-		// replacement inherits its values (bolts#20).
+		// The splice's last attempt agreed, signed by both sides,
+		// dead ones included: a replacement inherits its values
+		// (bolts#20).
 		lastAgreed *channeldb.SpliceRecord
 	)
 	for _, r := range records {
@@ -531,8 +532,12 @@ func (m *Machine) restore() error {
 		if r.Retired || n == nil || n.Tx == nil {
 			continue
 		}
-		if lastAgreed == nil ||
-			n.AgreedAt > lastAgreed.Negotiation.AgreedAt {
+		// Only an attempt both sides signed counts, as live (see
+		// keepLastAgreed): one the peer never signed sets nothing.
+		signed := n.OurTxSignatures != nil &&
+			n.TheirTxSignatures != nil
+		if signed && (lastAgreed == nil ||
+			n.AgreedAt > lastAgreed.Negotiation.AgreedAt) {
 
 			lastAgreed = r
 		}
@@ -579,14 +584,16 @@ func (m *Machine) restore() error {
 		a.replaced = append(a.replaced, c)
 	}
 
-	// Agreed after it, a later attempt was dropped or died: still the
-	// one a replacement inherits from.
-	if n := lastAgreed.Negotiation; lastAgreed.Txid() != a.txid &&
-		n.AgreedAt != 0 && time.Unix(n.AgreedAt, 0).After(a.agreedAt) {
-
-		a.lastAgreed = &inFlightPair{
-			ours:   n.OurMaxInFlight,
-			theirs: n.TheirMaxInFlight,
+	// Agreed after it and signed by both sides, a later attempt was
+	// dropped or died: still the one a replacement inherits from.
+	if r := lastAgreed; r != nil && r.Txid() != a.txid {
+		n := r.Negotiation
+		agreed := time.Unix(n.AgreedAt, 0)
+		if n.AgreedAt != 0 && agreed.After(a.agreedAt) {
+			a.lastAgreed = &inFlightPair{
+				ours:   n.OurMaxInFlight,
+				theirs: n.TheirMaxInFlight,
+			}
 		}
 	}
 

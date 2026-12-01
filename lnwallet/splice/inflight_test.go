@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/btcsuite/btcd/btcutil"
+	"github.com/btcsuite/btcd/wire"
+	"github.com/lightningnetwork/lnd/chainntnfs"
 	"github.com/lightningnetwork/lnd/channeldb"
 	"github.com/lightningnetwork/lnd/fn/v2"
 	"github.com/lightningnetwork/lnd/lnwallet/interactivetx"
@@ -308,6 +310,79 @@ func TestSpliceInFlightLastAgreedRestart(t *testing.T) {
 		require.Equal(t, inFlightPair{
 			ours: secondOurs, theirs: 222_000,
 		}, inher)
+	})
+
+	// We signed a replacement, the peer never did, and a coin only the
+	// replacement spends went elsewhere: the first attempt is the splice
+	// again and, as live, still the last one agreed after a restart. A
+	// replacement whose message omits the peer's value takes the first
+	// attempt's, not the one the peer never signed.
+	t.Run("dead last attempt only we signed", func(t *testing.T) {
+		t.Parallel()
+
+		h := newAcceptorHarness(t)
+		h.machine.cfg.Policy.MaxValueInFlight = percentOf(98)
+		first := startAliceSplice(t, h, 40_000_000, 2_500)
+		first.construct(t, h)
+		bobKey := signSplice(t, h, first, nil)
+		extra := coin(78, first.coin.PkScript, 1_000_000)
+		second := replaceAliceSpliceWith(t, h, first, bobKey, 2_600,
+			[]Coin{extra})
+		second.construct(t, h)
+		commitOnly(t, h, second, bobKey)
+
+		elsewhere := wire.NewMsgTx(2)
+		elsewhere.AddTxIn(&wire.TxIn{PreviousOutPoint: extra.OutPoint})
+		elsewhere.AddTxOut(&wire.TxOut{
+			Value: 900_000, PkScript: p2tr(9),
+		})
+		h.chain.spend(t, extra.OutPoint, elsewhere, 1)
+		h.chain.confirm(t, elsewhere.TxHash(), deadDepth, 1,
+			&chainntnfs.TxConfirmation{})
+		firstTxid := first.res.Tx.TxHash()
+		secondTxid := second.res.Tx.TxHash()
+		require.Eventually(t, func() bool {
+			h.machine.mu.Lock()
+			defer h.machine.mu.Unlock()
+
+			a := h.machine.active
+			return a != nil && a.txid == firstTxid
+		}, 5*time.Second, 10*time.Millisecond)
+
+		state := h.bob.State()
+		require.Eventually(t, func() bool {
+			return negotiationOf(t, state, secondTxid).Dead
+		}, 5*time.Second, 10*time.Millisecond)
+		n := negotiationOf(t, state, secondTxid)
+		require.NotNil(t, n.OurTxSignatures)
+		require.Nil(t, n.TheirTxSignatures)
+
+		rewriteNegotiation(t, state, firstTxid,
+			func(n *channeldb.SpliceNegotiation) {
+				n.TheirMaxInFlight = 111_000
+				n.AgreedAt = 1_000
+			})
+		rewriteNegotiation(t, state, secondTxid,
+			func(n *channeldb.SpliceNegotiation) {
+				n.TheirMaxInFlight = 222_000
+				n.AgreedAt = 2_000
+			})
+		firstOurs := negotiationOf(t, state, firstTxid).OurMaxInFlight
+
+		restart(h)
+		txid, inher := activeOf(t, h.machine)
+		require.Equal(t, [32]byte(firstTxid), txid)
+		require.Equal(t, inFlightPair{
+			ours: firstOurs, theirs: 111_000,
+		}, inher)
+
+		// Alice replaces the splice, her tx_init_rbf without 4073.
+		third := replaceAliceSplice(t, h, first, bobKey, 5_000)
+		third.construct(t, h)
+		signSplice(t, h, third, bobKey)
+		n = negotiationOf(t, state, third.res.Tx.TxHash())
+		require.Equal(t, lnwire.MilliSatoshi(111_000),
+			n.TheirMaxInFlight)
 	})
 
 	t.Run("equal fee rates", func(t *testing.T) {
