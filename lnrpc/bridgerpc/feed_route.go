@@ -88,7 +88,9 @@ func (f feedFallback) String() string {
 }
 
 // feedProxyPattern is the only form of proxy taken: socks5:// (or socks5h://),
-// an optional user and password, a host name or address, and a port. The
+// an optional user and password, a host name or IPv4 address, and a port. An
+// IPv6 address in brackets is not taken: url.Parse checks what is inside them
+// in ways the dashboards' pattern could not match. The
 // dashboards check a proxy against the same pattern before they write it, so
 // that one they accept is never refused here, which would keep LND from
 // starting. Characters in the user and password other than these are written
@@ -96,7 +98,7 @@ func (f feedFallback) String() string {
 var feedProxyPattern = regexp.MustCompile(`^(?i:socks5h?)://` +
 	`(?:((?:[A-Za-z0-9\-._~!$&()*+,=]|%[0-9A-Fa-f]{2})+)` +
 	`(?::((?:[A-Za-z0-9\-._~!$&()*+,=]|%[0-9A-Fa-f]{2})*))?@)?` +
-	`([A-Za-z0-9](?:[A-Za-z0-9\-.]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])` +
+	`([A-Za-z0-9](?:[A-Za-z0-9\-.]*[A-Za-z0-9])?)` +
 	`:([0-9]{1,5})/?$`)
 
 // maxProxyCredential is the longest user or password SOCKS5 carries.
@@ -261,7 +263,7 @@ func newRoutes(n feedNet, fb feedFallback) *routes {
 // wherever they send the reader.
 func fallbackClient(c *http.Client) *http.Client {
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if !usesFallback(req.URL.String()) {
+		if req.URL.Scheme != "https" || !usesFallback(req.URL.String()) {
 			return fmt.Errorf("not following a redirect to %s around "+
 				"Tor", req.URL.Hostname())
 		}

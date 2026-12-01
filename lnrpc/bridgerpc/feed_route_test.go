@@ -36,7 +36,6 @@ func TestFeedFallbackParses(t *testing.T) {
 			in:    "socks5://me:secret@10.0.0.2:9999",
 			proxy: "10.0.0.2:9999", user: "me",
 		},
-		{in: "socks5://[::1]:1080", proxy: "[::1]:1080"},
 		{in: "socks5://vpn-1.lan:65535", proxy: "vpn-1.lan:65535"},
 		{in: "socks5://me@h:1", proxy: "h:1"},
 	} {
@@ -76,6 +75,7 @@ func TestFeedFallbackParses(t *testing.T) {
 		"socks5://:secret@h:1", "socks5://h:0", "socks5://h:99999",
 		"socks5://h:1080:2", "socks5://h:1080#", "socks5://-h:1",
 		"socks5://" + strings.Repeat("u", 256) + ":p@h:1",
+		"socks5://[::1]:1080", "socks5://[192.168.1.20]:1080",
 	} {
 		_, err := parseFeedFallback(in)
 		if !errors.Is(err, ErrConfig) {
