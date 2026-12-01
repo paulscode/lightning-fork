@@ -584,13 +584,23 @@ func (m *Machine) restore() error {
 		a.replaced = append(a.replaced, c)
 	}
 
-	// Agreed after it and signed by both sides, a later attempt was
-	// dropped or died: still the one a replacement inherits from.
-	if r := lastAgreed; r != nil && r.Txid() != a.txid {
+	// Agreed after an attempt and signed by both sides, a later one was
+	// dropped or died: still the one a replacement inherits from. Each
+	// attempt kept is given it, not only the latest, as live (see
+	// keepLastAgreed): a latest one not yet signed and dropped at the
+	// reestablish passes nothing on, and the replaced attempt the splice
+	// falls back to must still have it. When, not the fee: a replacement
+	// may pay less than what it replaces (it is kept, see
+	// checkReplacementFee), and one agreed after a dead attempt may pay
+	// a lower fee rate than it did.
+	if r := lastAgreed; r != nil && r.Negotiation.AgreedAt != 0 {
 		n := r.Negotiation
 		agreed := time.Unix(n.AgreedAt, 0)
-		if n.AgreedAt != 0 && agreed.After(a.agreedAt) {
-			a.lastAgreed = &inFlightPair{
+		for _, x := range append([]*active{a}, a.replaced...) {
+			if r.Txid() == x.txid || !agreed.After(x.agreedAt) {
+				continue
+			}
+			x.lastAgreed = &inFlightPair{
 				ours:   n.OurMaxInFlight,
 				theirs: n.TheirMaxInFlight,
 			}
