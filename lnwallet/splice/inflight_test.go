@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/lightningnetwork/lnd/chainntnfs"
@@ -385,6 +386,8 @@ func TestSpliceInFlightLastAgreedRestart(t *testing.T) {
 			n.TheirMaxInFlight)
 	})
 
+	// Equal fee rates and equal fees, as the Core Lightning port's
+	// replacements can be: the one agreed last is the splice.
 	t.Run("equal fee rates", func(t *testing.T) {
 		t.Parallel()
 
@@ -398,19 +401,156 @@ func TestSpliceInFlightLastAgreedRestart(t *testing.T) {
 				n.AgreedAt = 2_000
 			})
 		rate := negotiationOf(t, state, secondTxid).FeeRate
+		more := feeOf(t, state, secondTxid) - feeOf(t, state, firstTxid)
+		require.Positive(t, more)
 		rewriteNegotiation(t, state, firstTxid,
 			func(n *channeldb.SpliceNegotiation) {
 				n.FeeRate = rate
+				n.Inputs[0].Value += more
 				n.TheirMaxInFlight = 333_000
 				n.AgreedAt = 3_000
 			})
+		require.Equal(t, feeOf(t, state, secondTxid),
+			feeOf(t, state, firstTxid))
 
-		// The one agreed last is the splice, whichever the fee.
 		restart(h)
 		txid, inher := activeOf(t, h.machine)
 		require.Equal(t, [32]byte(firstTxid), txid)
 		require.Equal(t, lnwire.MilliSatoshi(333_000), inher.theirs)
 	})
+
+	// A replacement died after both signed it, the splice fell back, and
+	// a later replacement was agreed but not yet signed when the node
+	// restarted: the attempt the splice falls back to again, should that
+	// one be dropped, still inherits from the dead one, the last agreed.
+	t.Run("dead attempt, then one unsigned", func(t *testing.T) {
+		t.Parallel()
+
+		h, first, second := setup(t)
+		state := h.bob.State()
+		firstTxid := first.res.Tx.TxHash()
+		secondTxid := second.res.Tx.TxHash()
+		rewriteNegotiation(t, state, firstTxid,
+			func(n *channeldb.SpliceNegotiation) {
+				n.TheirMaxInFlight = 111_000
+				n.AgreedAt = 1_000
+			})
+		rewriteNegotiation(t, state, secondTxid,
+			func(n *channeldb.SpliceNegotiation) {
+				n.TheirMaxInFlight = 222_000
+				n.AgreedAt = 2_000
+				n.Dead = true
+			})
+		restart(h)
+		txid, _ := activeOf(t, h.machine)
+		require.Equal(t, [32]byte(firstTxid), txid)
+
+		// Alice replaces the splice again; we sign, she has not yet.
+		var bobKey *btcec.PublicKey
+		for _, f := range h.bob.PendingFundings() {
+			if f.OutPoint.Hash == firstTxid {
+				bobKey = f.LocalKey.PubKey
+			}
+		}
+		require.NotNil(t, bobKey)
+		third := replaceAliceSplice(t, h, first, bobKey, 7_500)
+		third.construct(t, h)
+		commitOnly(t, h, third, bobKey)
+		restart(h)
+
+		type result struct {
+			txid     [32]byte
+			replaced []inFlightPair
+		}
+		done := make(chan result, 1)
+		h.machine.enqueue(func() {
+			r := result{txid: h.machine.active.txid}
+			for _, c := range h.machine.active.replaced {
+				r.replaced = append(r.replaced, inherited(c))
+			}
+			done <- r
+		})
+		r := <-done
+		require.Equal(t, [32]byte(third.res.Tx.TxHash()), r.txid)
+		require.Len(t, r.replaced, 1)
+		require.Equal(t, lnwire.MilliSatoshi(222_000),
+			r.replaced[0].theirs)
+	})
+}
+
+// TestSpliceInFlightAfterADeadDearerAttempt checks that a replacement agreed
+// after a dead attempt that paid a higher fee rate, as the peer may make it
+// (its rate is checked only against the splice it replaces), is still the
+// last attempt agreed after a restart.
+func TestSpliceInFlightAfterADeadDearerAttempt(t *testing.T) {
+	t.Parallel()
+
+	h := newAcceptorHarness(t)
+	h.machine.cfg.Policy.MaxValueInFlight = percentOf(98)
+	first := startAliceSplice(t, h, 40_000_000, 2_500)
+	first.construct(t, h)
+	bobKey := signSplice(t, h, first, nil)
+	second := replaceAliceSplice(t, h, first, bobKey, 5_000)
+	second.construct(t, h)
+	signSplice(t, h, second, bobKey)
+
+	state := h.bob.State()
+	firstTxid := first.res.Tx.TxHash()
+	secondTxid := second.res.Tx.TxHash()
+	rewriteNegotiation(t, state, firstTxid,
+		func(n *channeldb.SpliceNegotiation) {
+			n.TheirMaxInFlight = 111_000
+			n.AgreedAt = 1_000
+		})
+	rewriteNegotiation(t, state, secondTxid,
+		func(n *channeldb.SpliceNegotiation) {
+			n.TheirMaxInFlight = 222_000
+			n.AgreedAt = 2_000
+			n.Dead = true
+		})
+	restart := func() {
+		h.machine.Stop()
+		h.machine = NewMachine(h.machine.cfg)
+		startReestablished(t, h.machine)
+	}
+	restart()
+
+	// Alice replaces the first attempt again, at a rate above it and
+	// below the dead one's, and both sign.
+	third := replaceAliceSplice(t, h, first, bobKey, 3_000)
+	third.construct(t, h)
+	signSplice(t, h, third, bobKey)
+	thirdTxid := third.res.Tx.TxHash()
+	thirdTheirs := negotiationOf(t, state, thirdTxid).TheirMaxInFlight
+	require.Less(t, negotiationOf(t, state, thirdTxid).FeeRate,
+		negotiationOf(t, state, secondTxid).FeeRate)
+
+	restart()
+	txid, inher := activeOf(t, h.machine)
+	require.Equal(t, [32]byte(thirdTxid), txid)
+	require.Equal(t, thirdTheirs, inher.theirs)
+}
+
+// feeOf returns the fee a splice attempt's record says it pays, as a
+// restart reads it.
+func feeOf(t *testing.T, state *channeldb.OpenChannel,
+	txid [32]byte) btcutil.Amount {
+
+	t.Helper()
+
+	records, err := state.SpliceRecords()
+	require.NoError(t, err)
+	for _, r := range records {
+		if r.Txid() == txid && r.Negotiation != nil {
+			a, err := restoredActive(r)
+			require.NoError(t, err)
+
+			return a.res.Fee
+		}
+	}
+	t.Fatalf("no record of splice %x", txid)
+
+	return 0
 }
 
 // TestKeepLastAgreed checks the values a replacement inherits once a later
