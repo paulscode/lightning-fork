@@ -149,7 +149,7 @@ type service struct {
 	// prices is what the bridge trades at: rates, or the market's feed.
 	prices priceSource
 
-	// market is the feed with ratesource=neoxa, for Status; nil otherwise.
+	// market is the feed with ratesource=market, for Status; nil otherwise.
 	market *feed
 
 	// own is both nodes' identity keys, so neither can be paid through the
@@ -296,7 +296,7 @@ func newServiceWith(cfg *Config, local *Local, remote *Remote,
 		}
 	}
 	s.prices = s.rates
-	if s.res.rateSource == RateSourceNeoxa {
+	if s.res.rateSource == RateSourceMarket {
 		if market == nil {
 			if market, err = newFeed(s.res.market, nil); err != nil {
 				s.close()
@@ -308,7 +308,7 @@ func newServiceWith(cfg *Config, local *Local, remote *Remote,
 		s.market, s.prices = market, market
 		if cfg.FixedRate > 0 {
 			log.Warnf("Bridge follows the market (bridgerpc." +
-				"ratesource is neoxa), so bridgerpc.fixedrate is " +
+				"ratesource is market), so bridgerpc.fixedrate is " +
 				"not used; set bridgerpc.ratesource=fixed to trade " +
 				"at it")
 		}

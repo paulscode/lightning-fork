@@ -535,7 +535,7 @@
         "rate": {
           "type": "number",
           "format": "double",
-          "description": "The rate in force, as SHA256 coin per BLAKE2b coin: the market's last\nreading (rate_source neoxa), the middle of Neoxa's book at the largest\nswap, each direction then trading at its own side of the books; or the\noperator's own (fixed)."
+          "description": "The rate in force, as SHA256 coin per BLAKE2b coin: the market's last\nreading (rate_source market), the middle of NonKYC's BTCB2_BTC book at the\nlargest swap, each direction then trading at its own side of the books;\nor the operator's own (fixed)."
         },
         "rate_set_at": {
           "type": "string",
@@ -565,12 +565,12 @@
         },
         "rate_source": {
           "type": "string",
-          "description": "Where the rate comes from: \"neoxa\" (the market, read live) or, on test\nnetworks only, \"fixed\" (one set with SetRate or the configuration)."
+          "description": "Where the rate comes from: \"market\" (the market, read live) or, on test\nnetworks only, \"fixed\" (one set with SetRate or the configuration).\nReleases before the Neoxa exchange closed called the market \"neoxa\"."
         },
         "rate_cross_check": {
           "type": "number",
           "format": "double",
-          "description": "Following the market: the cross-check's last reading, Neoxa's BTCB2_USDC\nbook over a BTC/USD price, in the same unit as rate. The bridge quotes\nonly while the two agree."
+          "description": "Following the market: the cross-check's last reading, NonKYC's BTCB2_USDT\nbook over a BTC/USD price, in the same unit as rate. The bridge quotes\nonly while the two agree."
         },
         "rate_volatility": {
           "type": "number",
@@ -591,7 +591,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Following the market: what the reading lacks, and what widened the fee,\nwhile the bridge still quotes. For example, the second venue not being\nread (the bridge then prices on Neoxa alone), a venue's book without a\ntime of its own, a book too thin for the largest swap, or the market far\nfrom its last day's median."
+          "description": "Following the market: what the reading lacks, and what widened the fee,\nwhile the bridge still quotes. For example, CoinCodex's price not being\nread to bound the market's, a venue's book without a time of its own, a\nbook too thin for the largest swap, or the market far from its last day's\nmedian."
         }
       }
     },

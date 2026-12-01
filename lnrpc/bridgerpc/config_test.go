@@ -385,15 +385,33 @@ func TestTheDiscountStaysAboveTheRoutingBudget(t *testing.T) {
 	}
 }
 
-// The source: the market by default, the operator's own on request.
+// The source: the market by default, the operator's own on request. neoxa,
+// the market's name in configurations written before that exchange closed,
+// still means the market.
 func TestTheRateSourceDefaultsToTheMarket(t *testing.T) {
 	t.Parallel()
 
 	c := usable()
 	c.RateSource = ""
-	if got := c.resolve().rateSource; got != RateSourceNeoxa {
+	if got := c.resolve().rateSource; got != RateSourceMarket {
 		t.Errorf("default source %q", got)
 	}
+	for _, name := range []string{RateSourceMarket, RateSourceNeoxa} {
+		c.RateSource = name
+		if err := c.Validate(); err != nil {
+			t.Errorf("%s refused: %v", name, err)
+		}
+		if got := c.resolve().rateSource; got != RateSourceMarket {
+			t.Errorf("%s resolves to %q", name, got)
+		}
+	}
+	c.RateSource = "coingecko"
+	if err := c.Validate(); err == nil ||
+		!strings.Contains(err.Error(), "market or fixed") {
+
+		t.Errorf("an unknown source: %v", err)
+	}
+	c.RateSource = ""
 	if err := c.Validate(); err != nil {
 		t.Errorf("a fixed rate beside the default source must not stop "+
 			"the node: %v", err)
