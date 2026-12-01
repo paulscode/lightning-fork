@@ -42,13 +42,13 @@ type market struct {
 	asked map[string]int
 }
 
-// The fake market's BTC/USD, and its books: NonKYC's BTCB2_BTC at 0.006 bid
-// and 0.00606 ask, its BTCB2_USDT and a second venue's the same over it, and
+// The fake market's BTC/USD, and its books: NonKYC's XBT_BTC at 0.006 bid
+// and 0.00606 ask, its XBT_USDT and a second venue's the same over it, and
 // CoinCodex's price at the middle.
 const fakeUSD = 85000
 
 // venueBURL is the book of the second venue the tests read beside NonKYC, in
-// dollars as NonKYC's BTCB2_USDT is. The shipped feed has none (secondVenue);
+// dollars as NonKYC's XBT_USDT is. The shipped feed has none (secondVenue);
 // testFeed gives every feed this one, and a test without it says so.
 const venueBURL = "https://venue-b.test/book"
 
@@ -113,13 +113,17 @@ func (m *market) set(pair string, bid, ask float64) {
 
 // ticker gives one of NonKYC's pairs its market, trading, updated now.
 func (m *market) ticker(pair string, last, bid, ask float64) {
+	name := nonKYCCoinName
+	if pair == pairBTCUSDT {
+		name = "Bitcoin"
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.body[nonKYCMarketURL+pair] = fmt.Sprintf(`{"symbol":%q,`+
-		`"lastPrice":"%g","bestBid":"%g","bestAsk":"%g",`+
+		`"primaryName":%q,"lastPrice":"%g","bestBid":"%g","bestAsk":"%g",`+
 		`"isActive":true,"isPaused":false,"pauseBuys":false,`+
 		`"pauseSells":false,"updatedAt":%d}`,
-		strings.Replace(pair, "_", "/", 1), last, bid, ask,
+		strings.Replace(pair, "_", "/", 1), name, last, bid, ask,
 		m.now.UnixMilli())
 }
 
@@ -663,8 +667,8 @@ func TestTheSecondVenueIsNotRequired(t *testing.T) {
 	for _, body := range []string{
 		`{"symbol":"XYZ/USDT","bids":[{"price":"1","quantity":"1"}],` +
 			`"asks":[{"price":"2","quantity":"1"}]}`,
-		`{"symbol":"BTCB2/USDT","bids":[],"asks":[]}`,
-		fmt.Sprintf(`{"symbol":"BTCB2/USDT","timestamp":%d,`+
+		`{"symbol":"XBT/USDT","bids":[],"asks":[]}`,
+		fmt.Sprintf(`{"symbol":"XBT/USDT","timestamp":%d,`+
 			`"bids":[{"price":"510","quantity":"9"}],`+
 			`"asks":[{"price":"515","quantity":"9"}]}`,
 			feedStart.Add(-time.Hour).UnixMilli()),
@@ -712,10 +716,10 @@ func TestAnUnconfirmedBookWidensRatherThanStops(t *testing.T) {
 	m.ticker(pairCross, 510, 510, 515.1)
 	m.mu.Lock()
 	m.body[nonKYCMarketURL+pairDirect] = m.body[nonKYCMarketURL+pairCross]
-	m.body[bookURL(pairDirect)] = `{"symbol":"BTCB2/BTC",` +
+	m.body[bookURL(pairDirect)] = `{"symbol":"XBT/BTC",` +
 		`"bids":[{"price":"0.006","quantity":"1000"}],` +
 		`"asks":[{"price":"0.00606","quantity":"1000"}]}`
-	m.body[venueBURL] = `{"symbol":"BTCB2/USDT",` +
+	m.body[venueBURL] = `{"symbol":"XBT/USDT",` +
 		`"bids":[{"price":"510","quantity":"1000"}],` +
 		`"asks":[{"price":"515.1","quantity":"1000"}]}`
 	m.mu.Unlock()
@@ -728,8 +732,8 @@ func TestAnUnconfirmedBookWidensRatherThanStops(t *testing.T) {
 	if _, extra := sideOf(t, got, false); !near(extra, 3*unverifiedSpread) {
 		t.Errorf("widened %g, wanted %g", extra, 3*unverifiedSpread)
 	}
-	if !hasNote(got, "NonKYC's BTCB2_BTC book carries no time") ||
-		!hasNote(got, "VenueB's BTCB2_USDT book carries no time") ||
+	if !hasNote(got, "NonKYC's XBT_BTC book carries no time") ||
+		!hasNote(got, "VenueB's XBT_USDT book carries no time") ||
 		!hasNote(got, "confirm it is trading") {
 
 		t.Errorf("notes %q", got.notes)
@@ -758,7 +762,7 @@ func TestAStuckBookWidensTheFee(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !hasNote(got, "VenueB's BTCB2_USDT book has not changed") {
+	if !hasNote(got, "VenueB's XBT_USDT book has not changed") {
 		t.Errorf("notes %q", got.notes)
 	}
 	if _, extra := sideOf(t, got, true); extra < unverifiedSpread {
@@ -772,7 +776,7 @@ func TestAStuckBookWidensTheFee(t *testing.T) {
 func TestABadLevelDoesNotDiscardTheBook(t *testing.T) {
 	m := newMarket(feedStart)
 	m.mu.Lock()
-	m.body[bookURL(pairDirect)] = `{"success":true,"pair":"BTCB2_BTC",` +
+	m.body[bookURL(pairDirect)] = `{"success":true,"pair":"XBT_BTC",` +
 		`"bids":[{"price":0.006,"quantity":1000},` +
 		`{"price":0.0059,"quantity":0},{"price":-1,"quantity":5},` +
 		`{"price":0.0061,"quantity":0.001}],` +
@@ -951,7 +955,7 @@ func TestAnOldBookRefuses(t *testing.T) {
 
 	_, err := f.quoteRate()
 	if !errors.Is(err, rate.ErrStale) ||
-		!strings.Contains(err.Error(), "BTCB2_BTC book is from") {
+		!strings.Contains(err.Error(), "XBT_BTC book is from") {
 
 		t.Fatalf("want an old book refused, got %v", err)
 	}
@@ -972,6 +976,45 @@ func TestAnOldBookRefuses(t *testing.T) {
 
 // A market NonKYC has paused, or paused one way, is not priced from, however
 // current its book looks.
+// TestAMarketForAnotherCoinRefuses: NonKYC renamed the coin's ticker once,
+// and a symbol given up can be given to another coin. A market that names
+// another coin, or none, is refused at once, and the readings before it are
+// not quoted from.
+func TestAMarketForAnotherCoinRefuses(t *testing.T) {
+	for _, name := range []string{"Bitcoin Bridged", "", "bitcoin blake2b"} {
+		m := newMarket(feedStart)
+		f := testFeed(t, m)
+		f.read(context.Background())
+		if _, err := f.quoteRate(); err != nil {
+			t.Fatal(err)
+		}
+
+		m.mu.Lock()
+		m.body[nonKYCMarketURL+pairDirect] = strings.Replace(
+			m.body[nonKYCMarketURL+pairDirect],
+			fmt.Sprintf(`"primaryName":%q`, nonKYCCoinName),
+			fmt.Sprintf(`"primaryName":%q`, name), 1)
+		m.mu.Unlock()
+		m.advance(30 * time.Second)
+		f.read(context.Background())
+
+		_, err := f.quoteRate()
+		if name == "bitcoin blake2b" {
+			// The same name in another case is the same coin.
+			if err != nil {
+				t.Errorf("%q: %v", name, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(),
+			"not "+nonKYCCoinName) {
+
+			t.Errorf("%q: want the market refused, got %v", name,
+				err)
+		}
+	}
+}
+
 func TestAPausedMarketRefuses(t *testing.T) {
 	for _, flag := range []string{`"isPaused":false`, `"pauseBuys":false`,
 		`"pauseSells":false`, `"isActive":true`} {
@@ -1178,8 +1221,8 @@ func TestOneVenue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !hasNote(got, "NonKYC's BTCB2_BTC book has not changed in "+
-		"10m0s while NonKYC's BTCB2_USDT moved") {
+	if !hasNote(got, "NonKYC's XBT_BTC book has not changed in "+
+		"10m0s while NonKYC's XBT_USDT moved") {
 
 		t.Errorf("notes %q", got.notes)
 	}
@@ -1342,11 +1385,11 @@ func TestTheFeedReadsTheRealSources(t *testing.T) {
 	// When they were fetched, and a minute later.
 	at := time.UnixMilli(1796080312171).Add(time.Minute)
 	m := &market{now: at, asked: map[string]int{}, body: map[string]string{
-		bookURL(pairDirect): file("nonkyc_orderbook_BTCB2_BTC.json"),
-		bookURL(pairCross):  file("nonkyc_orderbook_BTCB2_USDT.json"),
+		bookURL(pairDirect): file("nonkyc_orderbook_XBT_BTC.json"),
+		bookURL(pairCross):  file("nonkyc_orderbook_XBT_USDT.json"),
 		nonKYCMarketURL + pairDirect: file(
-			"nonkyc_market_BTCB2_BTC.json"),
-		candlesKey:        file("nonkyc_candles_BTCB2_BTC.json"),
+			"nonkyc_market_XBT_BTC.json"),
+		candlesKey:        file("nonkyc_candles_XBT_BTC.json"),
 		coinGeckoRatesURL: file("coingecko_exchange_rates.json"),
 		coinCodexURL:      file("coincodex_BTCB21.json"),
 	}}

@@ -119,7 +119,7 @@ type Config struct {
 	// (feed.go) and quotes nothing while it cannot be read. A fixed rate
 	// is for test networks, which have no market; on mainnet it is
 	// refused (lnd's validateBridgeConfig).
-	RateSource string `long:"ratesource" description:"Where the rate comes from. market (the default) follows the market live: NonKYC's BTCB2_BTC order book read at the largest swap, cross-checked against its BTCB2_USDT book over a BTC/USD price and bounded by CoinCodex's price. It quotes nothing while the market cannot be read or the three disagree. neoxa, the name of the market source before the Neoxa exchange closed, is taken as market. fixed, on test networks only, trades at a rate you set (fixedrate, or lncli bridge setrate)."`
+	RateSource string `long:"ratesource" description:"Where the rate comes from. market (the default) follows the market live: NonKYC's XBT_BTC order book read at the largest swap, cross-checked against its XBT_USDT book over a BTC/USD price and bounded by CoinCodex's price. It quotes nothing while the market cannot be read or the three disagree. neoxa, the name of the market source before the Neoxa exchange closed, is taken as market. fixed, on test networks only, trades at a rate you set (fixedrate, or lncli bridge setrate)."`
 
 	// FixedRate is what the bridge trades at with ratesource=fixed (test
 	// networks only),

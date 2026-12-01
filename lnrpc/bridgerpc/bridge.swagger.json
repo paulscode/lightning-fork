@@ -535,7 +535,7 @@
         "rate": {
           "type": "number",
           "format": "double",
-          "description": "The rate in force, as SHA256 coin per BLAKE2b coin: the market's last\nreading (rate_source market), the middle of NonKYC's BTCB2_BTC book at the\nlargest swap, each direction then trading at its own side of the books;\nor the operator's own (fixed)."
+          "description": "The rate in force, as SHA256 coin per BLAKE2b coin: the market's last\nreading (rate_source market), the middle of NonKYC's XBT_BTC book at the\nlargest swap, each direction then trading at its own side of the books;\nor the operator's own (fixed)."
         },
         "rate_set_at": {
           "type": "string",
@@ -570,7 +570,7 @@
         "rate_cross_check": {
           "type": "number",
           "format": "double",
-          "description": "Following the market: the cross-check's last reading, NonKYC's BTCB2_USDT\nbook over a BTC/USD price, in the same unit as rate. The bridge quotes\nonly while the two agree."
+          "description": "Following the market: the cross-check's last reading, NonKYC's XBT_USDT\nbook over a BTC/USD price, in the same unit as rate. The bridge quotes\nonly while the two agree."
         },
         "rate_volatility": {
           "type": "number",
@@ -595,7 +595,7 @@
         },
         "market_route": {
           "type": "string",
-          "description": "Following the market: how NonKYC's BTCB2_BTC book, the price, was last\nread, or its BTCB2_USDT book, the cross-check, when that went worse. \"tor\"\nover Tor; \"direct\" directly (or tried to), by a node that does not use Tor;\n\"fallback\" not over Tor, which could not reach it, but as\nbridgerpc.feedfallback allows (directly or through the operator's proxy);\n\"tor_failed\" not at all, Tor could not reach it and no fallback is allowed\n(NonKYC may be refusing Tor, or be down); \"all_failed\" not at all, neither\nTor nor the fallback could. Empty before the first read."
+          "description": "Following the market: how NonKYC's XBT_BTC book, the price, was last\nread, or its XBT_USDT book, the cross-check, when that went worse. \"tor\"\nover Tor; \"direct\" directly (or tried to), by a node that does not use Tor;\n\"fallback\" not over Tor, which could not reach it, but as\nbridgerpc.feedfallback allows (directly or through the operator's proxy);\n\"tor_failed\" not at all, Tor could not reach it and no fallback is allowed\n(NonKYC may be refusing Tor, or be down); \"all_failed\" not at all, neither\nTor nor the fallback could. Empty before the first read."
         }
       }
     },

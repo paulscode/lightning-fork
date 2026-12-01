@@ -145,9 +145,9 @@ func (b *ratebook) last() (float64, time.Time) {
 
 // The market the feed follows.
 //
-// NonKYC is where BTCB2 trades, and its BTCB2_BTC book is the price payers'
-// own wallets check a service's quote against (the dashboard's reference
-// rate). Its BTCB2_USDT book, over a BTC/USD price, is the cross-check: a
+// NonKYC is where BTCB2 trades, under the ticker XBT since 2026-12-01 (BTCB2
+// before), and its XBT_BTC book is the price payers' own wallets check a
+// service's quote against (the dashboard's reference rate). Its XBT_USDT book, over a BTC/USD price, is the cross-check: a
 // different book that should say the same thing, and when it does not, one of
 // them is wrong and there is no telling which. CoinCodex's price for the coin
 // bounds both from outside the exchange: it has no book to trade at, but a
@@ -175,8 +175,15 @@ const (
 	// The venue priced from, the pair priced from, and the one
 	// cross-checked against.
 	venueDirect = "NonKYC"
-	pairDirect  = "BTCB2_BTC"
-	pairCross   = "BTCB2_USDT"
+	pairDirect  = "XBT_BTC"
+	pairCross   = "XBT_USDT"
+
+	// nonKYCCoinName is the coin NonKYC's pairDirect market must name. A
+	// symbol says nothing about which coin it is: NonKYC renamed BTCB2 to
+	// XBT once, and a symbol given up can be given to another coin, as
+	// CoinCodex's BTCB2 already was. A market naming another coin is never
+	// priced from.
+	nonKYCCoinName = "Bitcoin Blake2B"
 
 	// BTC/USD for the cross-check, the outside bound and a second venue in
 	// dollars: CoinGecko's, then mempool.space's, and only when neither
@@ -205,7 +212,7 @@ func nonKYCBook(pair string) string {
 		"&limit=100"
 }
 
-// nonKYCCandles is the URL of the day to now of NonKYC's BTCB2_BTC market by
+// nonKYCCandles is the URL of the day to now of NonKYC's XBT_BTC market by
 // the hour, which the day's anchor starts from (see anchorOf).
 func nonKYCCandles(now time.Time) string {
 	return fmt.Sprintf("https://api.nonkyc.io/api/v2/market/candles?"+
@@ -424,7 +431,7 @@ type feed struct {
 type poll struct {
 	at time.Time
 
-	// direct is NonKYC's BTCB2_BTC book at the largest swap, and second
+	// direct is NonKYC's XBT_BTC book at the largest swap, and second
 	// the second venue's (in BTC), zero when it was not read.
 	direct, second depth
 
@@ -722,6 +729,18 @@ func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 			"confirm it is trading; fee widened %.1f%%", venueDirect,
 			pairDirect, unverifiedSpread*100)
 
+	case !strings.EqualFold(strings.TrimSpace(m.PrimaryName),
+		nonKYCCoinName):
+
+		// The symbol now names another coin: its book is not this
+		// coin's price, however well it reads, and the readings
+		// before it are not quoted from either while it does.
+		err := fmt.Errorf("%w: %s's %s market is for %q, not %s",
+			errFeedUnreadable, venueDirect, pairDirect,
+			m.PrimaryName, nonKYCCoinName)
+
+		return poll{}, 0, err, true
+
 	case !m.trading():
 		err := fmt.Errorf("%w: %s has paused trading on its %s "+
 			"market", rate.ErrStale, venueDirect, pairDirect)
@@ -796,7 +815,7 @@ func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 	}
 
 	// A book that has not changed at all while another moved has probably
-	// stopped being updated, whatever its clock says. NonKYC's BTCB2_BTC
+	// stopped being updated, whatever its clock says. NonKYC's XBT_BTC
 	// book is compared with the second venue's when it is read, else with
 	// NonKYC's own dollar book.
 	other, otherName := cross, venueDirect+"'s "+pairCross
@@ -1000,7 +1019,7 @@ type nonKYCBookReply struct {
 	Asks      []rawLevel `json:"asks"`
 }
 
-// parseNonKYCBook reads one of NonKYC's books, pair BTCB2_BTC or BTCB2_USDT.
+// parseNonKYCBook reads one of NonKYC's books, pair XBT_BTC or XBT_USDT.
 // NonKYC stamps a book with the time it answered: one stamped long ago is an
 // old copy, refused as stale.
 func parseNonKYCBook(raw []byte, pair string, now time.Time) (book, error) {
@@ -1032,15 +1051,16 @@ func parseNonKYCBook(raw []byte, pair string, now time.Time) (book, error) {
 
 // nonKYCMarketReply is the part of a NonKYC market the feed reads.
 type nonKYCMarketReply struct {
-	Symbol     string  `json:"symbol"`
-	LastPrice  flexNum `json:"lastPrice"`
-	BestBid    flexNum `json:"bestBid"`
-	BestAsk    flexNum `json:"bestAsk"`
-	IsActive   bool    `json:"isActive"`
-	IsPaused   bool    `json:"isPaused"`
-	PauseBuys  bool    `json:"pauseBuys"`
-	PauseSells bool    `json:"pauseSells"`
-	UpdatedAt  int64   `json:"updatedAt"`
+	Symbol      string  `json:"symbol"`
+	PrimaryName string  `json:"primaryName"`
+	LastPrice   flexNum `json:"lastPrice"`
+	BestBid     flexNum `json:"bestBid"`
+	BestAsk     flexNum `json:"bestAsk"`
+	IsActive    bool    `json:"isActive"`
+	IsPaused    bool    `json:"isPaused"`
+	PauseBuys   bool    `json:"pauseBuys"`
+	PauseSells  bool    `json:"pauseSells"`
+	UpdatedAt   int64   `json:"updatedAt"`
 }
 
 // trading says the market takes orders both ways.
@@ -1559,7 +1579,7 @@ func (f *feed) crossCheck() float64 {
 }
 
 // marketRoute is how NonKYC's books were last read (route*), for Status: the
-// BTCB2_BTC book, the price, unless the BTCB2_USDT book, the cross-check read
+// XBT_BTC book, the price, unless the XBT_USDT book, the cross-check read
 // with it every time, went worse, so that a refusal for want of the
 // cross-check is not shown beside "tor". Empty before either has been read,
 // and for a feed that does not read the network.
