@@ -220,7 +220,7 @@ message StatusResponse {
 
     /*
     The rate in force, as SHA256 coin per BLAKE2b coin: the market's last
-    reading (rate_source market), the middle of NonKYC's BTCB2_BTC book at the
+    reading (rate_source market), the middle of NonKYC's XBT_BTC book at the
     largest swap, each direction then trading at its own side of the books;
     or the operator's own (fixed).
     */
@@ -271,7 +271,7 @@ message StatusResponse {
     string rate_source = 11;
 
     /*
-    Following the market: the cross-check's last reading, NonKYC's BTCB2_USDT
+    Following the market: the cross-check's last reading, NonKYC's XBT_USDT
     book over a BTC/USD price, in the same unit as rate. The bridge quotes
     only while the two agree.
     */
@@ -300,8 +300,8 @@ message StatusResponse {
     repeated string rate_notes = 16;
 
     /*
-    Following the market: how NonKYC's BTCB2_BTC book, the price, was last
-    read, or its BTCB2_USDT book, the cross-check, when that went worse. "tor"
+    Following the market: how NonKYC's XBT_BTC book, the price, was last
+    read, or its XBT_USDT book, the cross-check, when that went worse. "tor"
     over Tor; "direct" directly (or tried to), by a node that does not use Tor;
     "fallback" not over Tor, which could not reach it, but as
     bridgerpc.feedfallback allows (directly or through the operator's proxy);

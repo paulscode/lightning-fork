@@ -440,7 +440,7 @@ type StatusResponse struct {
 	SwapsInFlight uint32 `protobuf:"varint,4,opt,name=swaps_in_flight,json=swapsInFlight,proto3" json:"swaps_in_flight,omitempty"`
 	//
 	//The rate in force, as SHA256 coin per BLAKE2b coin: the market's last
-	//reading (rate_source market), the middle of NonKYC's BTCB2_BTC book at the
+	//reading (rate_source market), the middle of NonKYC's XBT_BTC book at the
 	//largest swap, each direction then trading at its own side of the books;
 	//or the operator's own (fixed).
 	Rate float64 `protobuf:"fixed64,5,opt,name=rate,proto3" json:"rate,omitempty"`
@@ -478,7 +478,7 @@ type StatusResponse struct {
 	//Releases before the Neoxa exchange closed called the market "neoxa".
 	RateSource string `protobuf:"bytes,11,opt,name=rate_source,json=rateSource,proto3" json:"rate_source,omitempty"`
 	//
-	//Following the market: the cross-check's last reading, NonKYC's BTCB2_USDT
+	//Following the market: the cross-check's last reading, NonKYC's XBT_USDT
 	//book over a BTC/USD price, in the same unit as rate. The bridge quotes
 	//only while the two agree.
 	RateCrossCheck float64 `protobuf:"fixed64,12,opt,name=rate_cross_check,json=rateCrossCheck,proto3" json:"rate_cross_check,omitempty"`
@@ -499,8 +499,8 @@ type StatusResponse struct {
 	//median.
 	RateNotes []string `protobuf:"bytes,16,rep,name=rate_notes,json=rateNotes,proto3" json:"rate_notes,omitempty"`
 	//
-	//Following the market: how NonKYC's BTCB2_BTC book, the price, was last
-	//read, or its BTCB2_USDT book, the cross-check, when that went worse. "tor"
+	//Following the market: how NonKYC's XBT_BTC book, the price, was last
+	//read, or its XBT_USDT book, the cross-check, when that went worse. "tor"
 	//over Tor; "direct" directly (or tried to), by a node that does not use Tor;
 	//"fallback" not over Tor, which could not reach it, but as
 	//bridgerpc.feedfallback allows (directly or through the operator's proxy);

@@ -154,9 +154,12 @@ Tor when this node uses Tor:
   move is already at the new price. Books are compared
   with each other (below) at the smallest swap (`bridgerpc.minswapmsat`)
   instead: two honest books of different depth read apart at a large size.
-- **The venue** is NonKYC's BTCB2_BTC book, the only BTCB2 market with a
-  usable book since the Neoxa exchange was breached and closed.
-- **The cross-check** is NonKYC's BTCB2_USDT book over a BTC/USD price. If the
+- **The venue** is NonKYC's XBT_BTC book, the only BTCB2 market with a
+  usable book since the Neoxa exchange was breached and closed. NonKYC lists
+  the coin as XBT since 2026-12-01 (BTCB2 before). A symbol doesn't say which
+  coin it is, so the market must also be named "Bitcoin Blake2B": one naming
+  another coin, or none, is refused and nothing is quoted.
+- **The cross-check** is NonKYC's XBT_USDT book over a BTC/USD price. If the
   middles of the two NonKYC books are more than 5% apart, or the cross-check
   cannot be read, nothing is quoted.
 - **The outside bound** is CoinCodex's price for the coin (BTCB21 there, shown
@@ -181,7 +184,7 @@ Tor when this node uses Tor:
   fee widened by 0.5%.
 - **No market, no quotes.** With no reading in the last 90 seconds, with
   NonKYC's book answered from more than five minutes ago, or with its
-  BTCB2_BTC market paused, nothing is quoted. A move of 10% within ten
+  XBT_BTC market paused, nothing is quoted. A move of 10% within ten
   minutes (the most the fee widens for) stops quoting for half an hour.
 - **Reading over Tor.** A node that uses Tor reads every source through it,
   even with `tor.skip-proxy-for-clearnet-targets` set, so an exchange polled
@@ -255,7 +258,7 @@ mainnet the node refuses `ratesource=fixed` at startup: a posted rate that has
 drifted past the fee is drained by whoever notices, and the bridge cannot
 tell, since the rate it checks against is that same number.
 
-Payers' wallets check every quote against the market, NonKYC's BTCB2_BTC book,
+Payers' wallets check every quote against the market, NonKYC's XBT_BTC book,
 and by default refuse one more than 5% above it
 (widened by the last hour's range, half the book's spread, and what the
 quote's spread is above 1.5%, at most 5%), so a rate set far from the market

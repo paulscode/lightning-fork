@@ -182,7 +182,7 @@ func refused(string, string, time.Duration) (net.Conn, error) {
 // The sources, as the feed asks for them, but over plain HTTP so that the test
 // server can answer for them.
 const (
-	testNonKYC    = "http://api.nonkyc.io/api/v2/market/orderbook?symbol=BTCB2/BTC&limit=100"
+	testNonKYC    = "http://api.nonkyc.io/api/v2/market/orderbook?symbol=XBT/BTC&limit=100"
 	testCoinCodex = "http://coincodex.com/api/coincodex/get_coin/BTCB21"
 	testCoinGecko = "http://api.coingecko.com/api/v3/exchange_rates"
 )
