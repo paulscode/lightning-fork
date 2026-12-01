@@ -170,6 +170,13 @@ type Config struct {
 	DriftWiden float64 `long:"drift.widen" description:"Following the market: the share of the distance past drift.band added to the fee of the direction that buys at the moved price. Default 0.25: 20% from the median adds 2.5%."`
 	DriftMax   float64 `long:"drift.max" description:"Following the market: how far from the median of its last 24 hours the price may be before the direction that buys at it stops quoting. Default 0.35 (35%)."`
 
+	// FeedFallback is how the market is read when Tor cannot read it,
+	// on a node that uses Tor: not at all (off, the default), directly,
+	// or through a SOCKS5 proxy of the operator's. Reading around Tor
+	// shows the exchange an address, this node's or the proxy's, so it is
+	// never done unless the operator says so.
+	FeedFallback string `long:"feedfallback" description:"Following the market on a node that uses Tor: how to read NonKYC and CoinCodex when Tor cannot, even on a new circuit (NonKYC has refused Tor's exits before). off (the default) reads them only over Tor, and the bridge quotes nothing while it cannot. direct reads them from this node's own IP address, which they then see. socks5://host:port (or socks5://user:password@host:port) reads them through that proxy, a VPN's for instance, which they see instead. CoinGecko and mempool.space are only ever read over Tor."`
+
 	// MaxSwapMsat caps a single swap, in SHA256 millisatoshis.
 	//
 	// The same chain either way round, because an operator thinks in one
@@ -523,6 +530,9 @@ func (c *Config) resolve() resolved {
 		driftWiden:  orDefault(c.DriftWiden, DefaultDriftWiden),
 		driftMax:    orDefault(c.DriftMax, DefaultDriftMax),
 	}
+	// Validate refuses one that cannot be read; resolved alone, it is
+	// off.
+	r.market.fallback, _ = parseFeedFallback(c.FeedFallback)
 
 	both := DefaultFee
 	if c.Spread > 0 {
@@ -740,6 +750,9 @@ func (c *Config) Validate() error {
 	if !r.rate.Valid() {
 		return fmt.Errorf("%w: the rate policy is unusable", ErrConfig)
 	}
+	if _, err := parseFeedFallback(c.FeedFallback); err != nil {
+		return err
+	}
 	if r.market.driftBand >= r.market.driftMax {
 		return fmt.Errorf("%w: bridgerpc.drift.band (%g) must be below "+
 			"bridgerpc.drift.max (%g), or the fee is never widened "+
@@ -873,4 +886,14 @@ func atTargetSpacing(p chainrate.Params) (margin.Bounds, error) {
 	}
 
 	return b, nil
+}
+
+// feedNet is how the rate feed reaches the world: the node's own way, and a
+// new Tor circuit when the node uses Tor. Without Deps (tests), directly.
+func (c *Config) feedNet() feedNet {
+	if c.Deps == nil {
+		return feedNet{}
+	}
+
+	return feedNet{dial: c.Deps.Dial, fresh: c.Deps.DialFresh}
 }

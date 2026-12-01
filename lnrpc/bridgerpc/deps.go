@@ -95,6 +95,13 @@ type Deps struct {
 	Dial func(network, address string, timeout time.Duration) (net.Conn,
 		error)
 
+	// DialFresh reaches the world through Tor on a circuit of its own for
+	// every connection, nil when this node does not use Tor. The rate
+	// feed tries a read again with it when Dial's fails, most likely
+	// through another exit.
+	DialFresh func(network, address string, timeout time.Duration) (
+		net.Conn, error)
+
 	// DeriveSha256Seed is the supervised SHA256 node's aezeed entropy,
 	// derived from this node's wallet as seed.go specifies.
 	//

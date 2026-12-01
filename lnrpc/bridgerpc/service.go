@@ -298,7 +298,8 @@ func newServiceWith(cfg *Config, local *Local, remote *Remote,
 	s.prices = s.rates
 	if s.res.rateSource == RateSourceMarket {
 		if market == nil {
-			if market, err = newFeed(s.res.market, nil); err != nil {
+			market, err = newFeed(s.res.market, cfg.feedNet())
+			if err != nil {
 				s.close()
 
 				return nil, fmt.Errorf("the market rate feed: %w",

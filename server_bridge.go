@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"time"
 
 	"github.com/btcsuite/btcd/wire"
@@ -77,6 +78,8 @@ func (s *server) bridgeDeps(
 
 		Dial: bridgeNet(s.cfg.Tor, s.cfg.net).Dial,
 
+		DialFresh: bridgeFreshDial(s.cfg.Tor),
+
 		DeriveSha256Seed: s.deriveSha256Seed,
 
 		DecodeInvoice: func(_ context.Context,
@@ -142,6 +145,23 @@ func bridgeNet(torCfg *lncfg.Tor, nodeNet tor.Net) tor.Net {
 		DNS:             torCfg.DNS,
 		StreamIsolation: torCfg.StreamIsolation,
 	}
+}
+
+// bridgeFreshDial dials through Tor on a new circuit for every connection, nil
+// for a node that does not use Tor: what the rate feed tries a read again with
+// when an exit was refused. Random SOCKS credentials are what makes Tor build
+// the connection a circuit of its own, as tor.streamisolation does for every
+// connection.
+func bridgeFreshDial(torCfg *lncfg.Tor) func(string, string,
+	time.Duration) (net.Conn, error) {
+
+	if torCfg == nil || !torCfg.Active {
+		return nil
+	}
+
+	return (&tor.ProxyNet{
+		SOCKS: torCfg.SOCKS, DNS: torCfg.DNS, StreamIsolation: true,
+	}).Dial
 }
 
 // bridgeBlake2bActivation is this chain's first BLAKE2b block, which the
