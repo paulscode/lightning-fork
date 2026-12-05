@@ -630,11 +630,12 @@ func TestRaiseMaxHTLC(t *testing.T) {
 				policies = p
 			},
 		}
-		err := m.RaiseMaxHTLC(
+		found, err := m.RaiseMaxHTLC(
 			context.Background(), chanPoint,
 			[]lnwire.MilliSatoshi{1, from}, to,
 		)
 		require.NoError(t, err)
+		require.True(t, found)
 		require.Equal(t, maxHTLC, otherPolicy.MaxHTLC,
 			"another channel changed")
 

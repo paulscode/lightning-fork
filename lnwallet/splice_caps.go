@@ -13,15 +13,15 @@ import (
 // the cap the peer's HTLCs are held to (Ours), the one our new HTLCs may go up
 // to with this peer (Theirs), the latter as of the channel's last connection
 // (TheirsBefore) and at its opening (Opening), the one our new HTLCs keep on
-// this connection if lower (Floor, zero for none), and the cap a channel_update
-// may still be limited to from before its last rise (Prior).
+// this connection if lower (Floor, zero for none), and the cap our
+// channel_update's max_htlc was last raised to (Advertised, zero for none).
 type SpliceCaps struct {
 	Ours         lnwire.MilliSatoshi
 	Theirs       lnwire.MilliSatoshi
 	TheirsBefore lnwire.MilliSatoshi
 	Opening      lnwire.MilliSatoshi
 	Floor        lnwire.MilliSatoshi
-	Prior        lnwire.MilliSatoshi
+	Advertised   lnwire.MilliSatoshi
 }
 
 // Raised says the cap our new HTLCs may go up to rose at this connection.
@@ -29,11 +29,47 @@ func (c SpliceCaps) Raised() bool {
 	return c.TheirsBefore != 0 && c.Theirs > c.TheirsBefore
 }
 
-// Advertise says a channel_update limited to an earlier cap (Opening or
-// Prior) should rise to Theirs now: it is above the opening's and nothing
-// holds our HTLCs below it on this connection.
+// Advertise says a channel_update still at the opening cap, or at the one it
+// was last raised to, should rise to Theirs now: it is above both, and
+// nothing holds our HTLCs below it on this connection.
 func (c SpliceCaps) Advertise() bool {
-	return c.Floor == 0 && c.Theirs > c.Opening
+	return c.Floor == 0 && c.Theirs > max(c.Opening, c.Advertised)
+}
+
+// AdvertiseFrom is the max_htlc a channel_update may still be at to follow a
+// rise: the opening cap, and the one it was last raised to.
+func (c SpliceCaps) AdvertiseFrom() []lnwire.MilliSatoshi {
+	from := []lnwire.MilliSatoshi{c.Opening}
+	if c.Advertised != 0 && c.Advertised != c.Opening {
+		from = append(from, c.Advertised)
+	}
+
+	return from
+}
+
+// RecordAdvertisedCap records that our channel_update was brought to the cap
+// given after a splice, or that the operator's max_htlc was left as it is
+// (SpliceCaps.Advertise): nothing is tried again until the cap rises past it.
+func (lc *LightningChannel) RecordAdvertisedCap(advertised lnwire.MilliSatoshi) {
+	lc.Lock()
+	defer lc.Unlock()
+
+	state := lc.channelState
+	rec, found, err := state.FetchSpliceReserves()
+	if err != nil || !found {
+		lc.log.Errorf("unable to read splice reserves: found=%v, %v",
+			found, err)
+
+		return
+	}
+	if rec.AdvertisedTheirCap == advertised {
+		return
+	}
+	rec.AdvertisedTheirCap = advertised
+	if err := state.PutSpliceReserves(rec); err != nil {
+		lc.log.Errorf("unable to record splice in-flight caps: %v",
+			err)
+	}
 }
 
 // ApplySpliceCaps sets a spliced channel's max_htlc_value_in_flight_msat, each
@@ -106,7 +142,8 @@ func (lc *LightningChannel) ApplySpliceCaps(peerApplies bool) SpliceCaps {
 	}
 	caps := SpliceCaps{
 		Ours: cfgOurs, Theirs: theirs, TheirsBefore: before,
-		Opening: opening.OpeningTheirs, Prior: rec.PriorTheirCap,
+		Opening:    opening.OpeningTheirs,
+		Advertised: rec.AdvertisedTheirCap,
 	}
 
 	// Our new HTLCs: at most the peer's cap for them, which the config
@@ -125,18 +162,10 @@ func (lc *LightningChannel) ApplySpliceCaps(peerApplies bool) SpliceCaps {
 	if err != nil || !found {
 		return caps
 	}
-	prior := rec.PriorTheirCap
-	if caps.Raised() {
-		prior = before
-	}
-	if rec.InForceOurCap == cfgOurs && rec.InForceTheirCap == theirs &&
-		rec.PriorTheirCap == prior {
-
+	if rec.InForceOurCap == cfgOurs && rec.InForceTheirCap == theirs {
 		return caps
 	}
 	rec.InForceOurCap, rec.InForceTheirCap = cfgOurs, theirs
-	rec.PriorTheirCap = prior
-	caps.Prior = prior
 	if err := state.PutSpliceReserves(rec); err != nil {
 		lc.log.Errorf("unable to record splice in-flight caps: %v",
 			err)

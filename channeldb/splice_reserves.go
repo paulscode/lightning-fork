@@ -48,10 +48,11 @@ type SpliceReserves struct {
 	InForceOurCap   lnwire.MilliSatoshi
 	InForceTheirCap lnwire.MilliSatoshi
 
-	// PriorTheirCap is the cap our HTLCs were held to before its last
-	// rise: a channel_update whose max_htlc is still that one follows
-	// the rise. Zero when there was none, or before this was kept.
-	PriorTheirCap lnwire.MilliSatoshi
+	// AdvertisedTheirCap is the cap our channel_update's max_htlc was
+	// last raised to after a splice, or left as the operator set it: a
+	// max_htlc still at it (or at the opening cap) follows the next rise,
+	// and nothing is tried again until there is one. Zero for none.
+	AdvertisedTheirCap lnwire.MilliSatoshi
 
 	// Lenient holds, from a connection at which the reserves changed
 	// until the leniency it owes is over, every set of reserves in force
@@ -175,7 +176,7 @@ func encodeSpliceReserves(r SpliceReserves) ([]byte, error) {
 
 	// The caps follow, which a build before them doesn't read.
 	err = WriteElements(&b, uint64(r.InForceOurCap),
-		uint64(r.InForceTheirCap), uint64(r.PriorTheirCap))
+		uint64(r.InForceTheirCap), uint64(r.AdvertisedTheirCap))
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +228,7 @@ func decodeSpliceReserves(value []byte) (SpliceReserves, error) {
 		if err := ReadElements(rd, &prior); err != nil {
 			return r, fmt.Errorf("splice reserves: %w", err)
 		}
-		r.PriorTheirCap = lnwire.MilliSatoshi(prior)
+		r.AdvertisedTheirCap = lnwire.MilliSatoshi(prior)
 	}
 
 	return r, nil

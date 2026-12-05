@@ -16,11 +16,11 @@ func TestSpliceReservesEncoding(t *testing.T) {
 	r := SpliceReserves{
 		InForceLocal: 1_010_000, InForceRemote: 1_010_000,
 		OpeningLocal: 10_000, OpeningRemote: 20_000,
-		PeerCommitSeen:  true,
-		Lenient:         []ReservePair{{Local: 10_000, Remote: 20_000}},
-		InForceOurCap:   500_000_000,
-		InForceTheirCap: 400_000_000,
-		PriorTheirCap:   300_000_000,
+		PeerCommitSeen:     true,
+		Lenient:            []ReservePair{{Local: 10_000, Remote: 20_000}},
+		InForceOurCap:      500_000_000,
+		InForceTheirCap:    400_000_000,
+		AdvertisedTheirCap: 300_000_000,
 	}
 	b, err := encodeSpliceReserves(r)
 	require.NoError(t, err)
@@ -61,10 +61,10 @@ func TestSpliceReservesCapsCompat(t *testing.T) {
 	r := SpliceReserves{
 		InForceLocal: 1_010_000, InForceRemote: 1_010_000,
 		OpeningLocal: 10_000, OpeningRemote: 20_000,
-		Lenient:         []ReservePair{{Local: 10_000, Remote: 20_000}},
-		InForceOurCap:   lnwire.MilliSatoshi(500_000_000),
-		InForceTheirCap: lnwire.MilliSatoshi(400_000_000),
-		PriorTheirCap:   lnwire.MilliSatoshi(300_000_000),
+		Lenient:            []ReservePair{{Local: 10_000, Remote: 20_000}},
+		InForceOurCap:      lnwire.MilliSatoshi(500_000_000),
+		InForceTheirCap:    lnwire.MilliSatoshi(400_000_000),
+		AdvertisedTheirCap: lnwire.MilliSatoshi(300_000_000),
 	}
 	b, err := encodeSpliceReserves(r)
 	require.NoError(t, err)
@@ -75,14 +75,14 @@ func TestSpliceReservesCapsCompat(t *testing.T) {
 	require.NoError(t, err)
 	want := r
 	want.InForceOurCap, want.InForceTheirCap = 0, 0
-	want.PriorTheirCap = 0
+	want.AdvertisedTheirCap = 0
 	require.Equal(t, want, got)
 
-	// A record that ends after the two caps reads with no prior one.
+	// A record that ends after the two caps reads with none advertised.
 	got, err = decodeSpliceReserves(b[:len(b)-8])
 	require.NoError(t, err)
 	want = r
-	want.PriorTheirCap = 0
+	want.AdvertisedTheirCap = 0
 	require.Equal(t, want, got)
 
 	// A cut-off cap is an error, not a zero.

@@ -428,8 +428,12 @@ type Config struct {
 	// channel may go up to a max_htlc_value_in_flight_msat raised by a
 	// splice (bolts#20), so a channel_update whose htlc_maximum_msat is
 	// still one of the earlier caps (from) can follow to it. May be nil.
+	//
+	// done is called once the channel's edge was found and dealt with,
+	// raised or left as the operator set it, so nothing is tried again
+	// for this cap.
 	SpliceCapRaised func(chanPoint wire.OutPoint,
-		from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi)
+		from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi, done func())
 
 	// FetchLastChanUpdate fetches our latest channel update for a target
 	// channel.
@@ -6969,9 +6973,9 @@ func (p *Brontide) ChanHasRbfCoopCloser(chanPoint wire.OutPoint) bool {
 // applySpliceCaps applies a channel's in-flight caps after its splices, as of
 // this connection (lnwallet.LightningChannel.ApplySpliceCaps), and, once our
 // HTLCs may go up to a raised one, lets a channel_update limited to an earlier
-// one follow (Config.SpliceCapRaised), at every such connection until it has:
-// a no-op then. chanPoint is the channel's current funding output, which its
-// graph edge goes by.
+// one follow (Config.SpliceCapRaised), at each such connection until its edge
+// was found once for that cap. chanPoint is the channel's current funding
+// output, which its graph edge goes by.
 func (p *Brontide) applySpliceCaps(lnChan *lnwallet.LightningChannel,
 	chanPoint wire.OutPoint) {
 
@@ -6979,10 +6983,8 @@ func (p *Brontide) applySpliceCaps(lnChan *lnwallet.LightningChannel,
 		p.remoteFeatures.HasFeature(lnwire.SpliceInFlightCapOptional)
 	caps := lnChan.ApplySpliceCaps(peerApplies)
 	if caps.Advertise() && p.cfg.SpliceCapRaised != nil {
-		from := []lnwire.MilliSatoshi{caps.Opening}
-		if caps.Prior != 0 {
-			from = append(from, caps.Prior)
-		}
-		p.cfg.SpliceCapRaised(chanPoint, from, caps.Theirs)
+		to := caps.Theirs
+		p.cfg.SpliceCapRaised(chanPoint, caps.AdvertiseFrom(), to,
+			func() { lnChan.RecordAdvertisedCap(to) })
 	}
 }

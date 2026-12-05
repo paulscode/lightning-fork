@@ -89,7 +89,7 @@ func TestSpliceCapsApplied(t *testing.T) {
 	aliceCaps, _ := reconnect(alice, bob, true, true)
 	require.Equal(t, SpliceCaps{
 		Ours: capOf(500), Theirs: capOf(400), TheirsBefore: opening,
-		Opening: opening, Floor: opening, Prior: opening,
+		Opening: opening, Floor: opening,
 	}, aliceCaps)
 	require.True(t, aliceCaps.Raised())
 	require.Equal(t, capOf(500),
@@ -278,7 +278,8 @@ func TestSpliceCapsNeverFallWithHTLCsInFlight(t *testing.T) {
 
 // TestSpliceCapsAdvertise checks when the channel_update may follow a rise:
 // not on the connection it rose at, where our HTLCs keep the earlier cap, but
-// at every connection after, with the earlier caps it may still be limited to.
+// at the connections after, from the opening cap, until it is recorded as done;
+// then not again until the cap rises past it, and from it.
 func TestSpliceCapsAdvertise(t *testing.T) {
 	t.Parallel()
 
@@ -288,11 +289,24 @@ func TestSpliceCapsAdvertise(t *testing.T) {
 	require.True(t, caps.Raised())
 	require.False(t, caps.Advertise())
 
+	// Not done yet (the edge not found): tried again.
 	for range 2 {
 		caps, _ = reconnect(alice, bob, true, true)
 		require.True(t, caps.Advertise())
 		require.Equal(t, capOf(400), caps.Theirs)
-		require.Equal(t, opening, caps.Opening)
-		require.Equal(t, opening, caps.Prior)
+		require.Equal(t, []lnwire.MilliSatoshi{opening},
+			caps.AdvertiseFrom())
 	}
+
+	// Done: not tried again, whatever the operator sets since.
+	alice.RecordAdvertisedCap(capOf(400))
+	caps, _ = reconnect(alice, bob, true, true)
+	require.False(t, caps.Advertise())
+	require.Equal(t, capOf(400), caps.Advertised)
+
+	// A later rise goes from the opening cap or the one advertised.
+	caps.Theirs = capOf(800)
+	require.True(t, caps.Advertise())
+	require.Equal(t, []lnwire.MilliSatoshi{opening, capOf(400)},
+		caps.AdvertiseFrom())
 }

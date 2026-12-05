@@ -6597,7 +6597,7 @@ func requiredRemoteMaxValue(chanAmt btcutil.Amount) lnwire.MilliSatoshi {
 // its own goroutine: the peer calls it while loading the channel, and the
 // update goes through the gossiper.
 func (s *server) spliceCapRaised(chanPoint wire.OutPoint,
-	from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi) {
+	from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi, done func()) {
 
 	s.wg.Add(1)
 	go func() {
@@ -6608,10 +6608,20 @@ func (s *server) spliceCapRaised(chanPoint wire.OutPoint,
 		)
 		defer cancel()
 
-		err := s.localChanMgr.RaiseMaxHTLC(ctx, chanPoint, from, to)
-		if err != nil {
+		found, err := s.localChanMgr.RaiseMaxHTLC(
+			ctx, chanPoint, from, to,
+		)
+		switch {
+		case err != nil:
 			srvrLog.Warnf("Channel %v: unable to raise max_htlc after "+
 				"a splice: %v", chanPoint, err)
+
+		// Not in the graph under its current funding yet: tried
+		// again at the next connection.
+		case !found:
+
+		default:
+			done()
 		}
 	}()
 }

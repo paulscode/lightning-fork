@@ -510,23 +510,27 @@ func (r *Manager) getHtlcAmtLimits(ch *channeldb.OpenChannel) (
 // go up to (bolts#20). Only a policy whose htlc_maximum_msat is one of the
 // earlier caps in `from` (the opening's, as funding sets it, or one an earlier
 // splice raised it to) is changed: one the operator set otherwise is theirs to
-// keep. The new value never exceeds the channel's capacity. A policy already
-// raised is left as it is.
+// keep. The new value never exceeds the channel's capacity. found says the
+// channel's edge and policy were found, raised or not.
 func (r *Manager) RaiseMaxHTLC(ctx context.Context, chanPoint wire.OutPoint,
-	from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi) error {
+	from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi) (bool, error) {
 
 	r.policyUpdateLock.Lock()
 	defer r.policyUpdateLock.Unlock()
 
 	var (
+		found            bool
 		edgesToUpdate    []discovery.EdgeWithInfo
 		policiesToUpdate = make(map[wire.OutPoint]models.ForwardingPolicy)
 	)
 	processChan := func(info *models.ChannelEdgeInfo,
 		edge *models.ChannelEdgePolicy) error {
 
-		if info.ChannelPoint != chanPoint || edge == nil ||
-			!edge.MessageFlags.HasMaxHtlc() ||
+		if info.ChannelPoint != chanPoint || edge == nil {
+			return nil
+		}
+		found = true
+		if !edge.MessageFlags.HasMaxHtlc() ||
 			!slices.Contains(from, edge.MaxHTLC) {
 
 			return nil
@@ -565,18 +569,19 @@ func (r *Manager) RaiseMaxHTLC(ctx context.Context, chanPoint wire.OutPoint,
 		return nil
 	}
 	err := r.ForAllOutgoingChannels(ctx, processChan, func() {
+		found = false
 		edgesToUpdate = nil
 		clear(policiesToUpdate)
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(edgesToUpdate) == 0 {
-		return nil
+		return found, nil
 	}
 
 	if err := r.PropagateChanPolicyUpdate(edgesToUpdate); err != nil {
-		return err
+		return found, err
 	}
 	r.UpdateForwardingPolicies(policiesToUpdate)
 
@@ -584,7 +589,7 @@ func (r *Manager) RaiseMaxHTLC(ctx context.Context, chanPoint wire.OutPoint,
 		"the max in-flight value", chanPoint,
 		edgesToUpdate[0].Edge.MaxHTLC)
 
-	return nil
+	return true, nil
 }
 
 // makeFailureItem creates a lnrpc.FailedUpdate object.
