@@ -424,6 +424,13 @@ type Config struct {
 	// related to this peer in the server.
 	PrunePersistentPeerConnection func([33]byte)
 
+	// SpliceCapRaised is called when the max_htlc_value_in_flight_msat
+	// our HTLCs on a channel are held to rose at this connection, after a
+	// splice (bolts#20), so a channel_update whose htlc_maximum_msat was
+	// limited to the earlier one can follow. May be nil.
+	SpliceCapRaised func(chanPoint wire.OutPoint, from,
+		to lnwire.MilliSatoshi)
+
 	// FetchLastChanUpdate fetches our latest channel update for a target
 	// channel.
 	FetchLastChanUpdate func(lnwire.ShortChannelID) (*lnwire.ChannelUpdate1,
@@ -1361,6 +1368,7 @@ func (p *Brontide) loadActiveChannels(chans []*channeldb.OpenChannel) (
 		// A spliced channel's reserves, as the peer reads them when
 		// its channel process starts with this connection.
 		lnChan.ApplySpliceReserves()
+		p.applySpliceCaps(lnChan, dbChan.CurrentFundingOutpoint())
 
 		chanPoint := dbChan.FundingOutpoint
 
@@ -6633,6 +6641,7 @@ func (p *Brontide) addActiveChannel(c *lnpeer.NewChannel) error {
 	// Recorded as at a connection, so a splice that locks before the next
 	// one has its change of reserves seen there.
 	lnChan.ApplySpliceReserves()
+	p.applySpliceCaps(lnChan, c.OpenChannel.CurrentFundingOutpoint())
 
 	// Install the channel via the helper so the active-channel counter
 	// stays in lockstep: new inserts and pending-to-active promotions
@@ -6955,4 +6964,19 @@ func (p *Brontide) ChanHasRbfCoopCloser(chanPoint wire.OutPoint) bool {
 	}
 
 	return chanCloser.IsRight()
+}
+
+// applySpliceCaps applies a channel's in-flight caps after its splices, as of
+// this connection (lnwallet.LightningChannel.ApplySpliceCaps), and reports a
+// rise of the one our HTLCs are held to (Config.SpliceCapRaised). chanPoint is
+// the channel's current funding output, which its graph edge goes by.
+func (p *Brontide) applySpliceCaps(lnChan *lnwallet.LightningChannel,
+	chanPoint wire.OutPoint) {
+
+	peerApplies := p.remoteFeatures != nil &&
+		p.remoteFeatures.HasFeature(lnwire.SpliceInFlightCapOptional)
+	caps := lnChan.ApplySpliceCaps(peerApplies)
+	if caps.Raised() && p.cfg.SpliceCapRaised != nil {
+		p.cfg.SpliceCapRaised(chanPoint, caps.TheirsBefore, caps.Theirs)
+	}
 }

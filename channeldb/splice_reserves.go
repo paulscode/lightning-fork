@@ -7,6 +7,7 @@ import (
 
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/lightningnetwork/lnd/kvdb"
+	"github.com/lightningnetwork/lnd/lnwire"
 )
 
 // spliceReservesKey, in a channel's bucket, holds its SpliceReserves.
@@ -38,6 +39,14 @@ type SpliceReserves struct {
 	// leniency lasts: from then on its updates meet the current reserves,
 	// on this connection or a later one.
 	PeerCommitSeen bool
+
+	// InForceOurCap and InForceTheirCap are the
+	// max_htlc_value_in_flight_msat applied at the channel's last
+	// connection: the one the peer may offer us and the one we may offer
+	// it. Zero when not recorded yet (before this was kept), which means
+	// the opening's.
+	InForceOurCap   lnwire.MilliSatoshi
+	InForceTheirCap lnwire.MilliSatoshi
 
 	// Lenient holds, from a connection at which the reserves changed
 	// until the leniency it owes is over, every set of reserves in force
@@ -159,6 +168,13 @@ func encodeSpliceReserves(r SpliceReserves) ([]byte, error) {
 		}
 	}
 
+	// The caps follow, which a build before them doesn't read.
+	err = WriteElements(&b, uint64(r.InForceOurCap),
+		uint64(r.InForceTheirCap))
+	if err != nil {
+		return nil, err
+	}
+
 	return b.Bytes(), nil
 }
 
@@ -190,6 +206,16 @@ func decodeSpliceReserves(value []byte) (SpliceReserves, error) {
 		r.Lenient = append(r.Lenient, ReservePair{
 			Local: btcutil.Amount(l), Remote: btcutil.Amount(rm),
 		})
+	}
+
+	// Caps, if recorded: a record from before them ends here.
+	if rd.Len() > 0 {
+		var ourCap, theirCap uint64
+		if err := ReadElements(rd, &ourCap, &theirCap); err != nil {
+			return r, fmt.Errorf("splice reserves: %w", err)
+		}
+		r.InForceOurCap = lnwire.MilliSatoshi(ourCap)
+		r.InForceTheirCap = lnwire.MilliSatoshi(theirCap)
 	}
 
 	return r, nil

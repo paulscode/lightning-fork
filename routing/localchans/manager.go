@@ -485,7 +485,98 @@ func (r *Manager) getHtlcAmtLimits(ch *channeldb.OpenChannel) (
 	// return the max in-flight value.
 	maxAmt := ch.LocalChanCfg.ChannelStateBounds.MaxPendingAmount
 
+	// After a splice the max in-flight value our HTLCs are held to can be
+	// higher than the opening's (bolts#20): the one applied at the
+	// channel's last connection is recorded with its reserves.
+	rec, found, err := ch.FetchSpliceReserves()
+	if err != nil {
+		return 0, 0, err
+	}
+	if found {
+		maxAmt = max(maxAmt, rec.InForceTheirCap)
+	}
+
 	return ch.LocalChanCfg.MinHTLC, maxAmt, nil
+}
+
+// RaiseMaxHTLC raises the htlc_maximum_msat of our channel_update for a
+// channel from `from` to `to`, after a splice raised the max in-flight value
+// our HTLCs are held to from one to the other (bolts#20). Only a policy whose
+// htlc_maximum_msat is `from`, limited to the earlier value as at opening, is
+// changed: one the operator set otherwise is theirs to keep. The new value
+// never exceeds the channel's capacity.
+func (r *Manager) RaiseMaxHTLC(ctx context.Context, chanPoint wire.OutPoint,
+	from, to lnwire.MilliSatoshi) error {
+
+	r.policyUpdateLock.Lock()
+	defer r.policyUpdateLock.Unlock()
+
+	var (
+		edgesToUpdate    []discovery.EdgeWithInfo
+		policiesToUpdate = make(map[wire.OutPoint]models.ForwardingPolicy)
+	)
+	processChan := func(info *models.ChannelEdgeInfo,
+		edge *models.ChannelEdgePolicy) error {
+
+		if info.ChannelPoint != chanPoint || edge == nil ||
+			!edge.MessageFlags.HasMaxHtlc() || edge.MaxHTLC != from {
+
+			return nil
+		}
+		newMax := to
+		if capacity := lnwire.NewMSatFromSatoshis(
+			info.Capacity,
+		); capacity != 0 && newMax > capacity {
+
+			newMax = capacity
+		}
+		if newMax <= edge.MaxHTLC {
+			return nil
+		}
+		edge.MaxHTLC = newMax
+		edge.SigBytes = nil
+
+		edgesToUpdate = append(edgesToUpdate, discovery.EdgeWithInfo{
+			Info: info,
+			Edge: edge,
+		})
+
+		var inboundWireFee lnwire.Fee
+		edge.InboundFee.WhenSome(func(fee lnwire.Fee) {
+			inboundWireFee = fee
+		})
+		policiesToUpdate[info.ChannelPoint] = models.ForwardingPolicy{
+			BaseFee:       edge.FeeBaseMSat,
+			FeeRate:       edge.FeeProportionalMillionths,
+			TimeLockDelta: uint32(edge.TimeLockDelta),
+			MinHTLCOut:    edge.MinHTLC,
+			MaxHTLC:       edge.MaxHTLC,
+			InboundFee:    models.NewInboundFeeFromWire(inboundWireFee),
+		}
+
+		return nil
+	}
+	err := r.ForAllOutgoingChannels(ctx, processChan, func() {
+		edgesToUpdate = nil
+		clear(policiesToUpdate)
+	})
+	if err != nil {
+		return err
+	}
+	if len(edgesToUpdate) == 0 {
+		return nil
+	}
+
+	if err := r.PropagateChanPolicyUpdate(edgesToUpdate); err != nil {
+		return err
+	}
+	r.UpdateForwardingPolicies(policiesToUpdate)
+
+	log.Infof("Channel %v: max_htlc raised from %v to %v after a splice "+
+		"raised the max in-flight value", chanPoint, from,
+		edgesToUpdate[0].Edge.MaxHTLC)
+
+	return nil
 }
 
 // makeFailureItem creates a lnrpc.FailedUpdate object.

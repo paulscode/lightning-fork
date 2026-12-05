@@ -337,6 +337,23 @@ const (
 	// ordinary channel rather than fail to open one at all.
 	UnifiedSigsOptional FeatureBit = 515
 
+	// SpliceInFlightCapRequired is a required feature bit that indicates
+	// the node applies the max_htlc_value_in_flight_msat values set in
+	// splice_init, splice_ack, tx_init_rbf and tx_ack_rbf (TLV 4073): once
+	// a splice takes effect, it accepts HTLCs from its peer up to the value
+	// it set there. A node that only records them (as Lightning Fork's
+	// releases before this bit did) still holds its peer to the value of
+	// the channel's opening, so a peer offers above that only to a node
+	// setting this bit.
+	//
+	// Proposed as 516/517 in lightning-blake2b/bolts#20.
+	SpliceInFlightCapRequired FeatureBit = 516
+
+	// SpliceInFlightCapOptional is the optional form of
+	// SpliceInFlightCapRequired. This node sets this one: a peer without
+	// it keeps the channel's opening cap, as before.
+	SpliceInFlightCapOptional FeatureBit = 517
+
 	// IndependentSecretsRequired is a required feature bit that indicates
 	// the node can negotiate a channel with option_independent_secrets:
 	// it stores every per-commitment secret it receives instead of
@@ -464,6 +481,8 @@ var Features = map[FeatureBit]string{
 	Blake2bOptional:                      "blake2b",
 	UnifiedSigsRequired:                  "unified-sigs",
 	UnifiedSigsOptional:                  "unified-sigs",
+	SpliceInFlightCapRequired:            "splice-inflight-cap",
+	SpliceInFlightCapOptional:            "splice-inflight-cap",
 	IndependentSecretsRequired:           "independent-secrets",
 	IndependentSecretsOptional:           "independent-secrets",
 	ExperimentalAccountabilityRequired:   "accountable-x",

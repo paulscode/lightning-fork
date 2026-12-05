@@ -1282,6 +1282,14 @@ func (l *channelLink) syncChanStates(ctx context.Context) error {
 					remoteChanSyncMsg.MyCurrentFundingLocked,
 				),
 			)
+			l.channel.ApplyReestablishCaps(
+				fn.MapOption(txid)(
+					localChanSyncMsg.MyCurrentFundingLocked,
+				),
+				fn.MapOption(txid)(
+					remoteChanSyncMsg.MyCurrentFundingLocked,
+				),
+			)
 			remoteChanSyncMsg.MyCurrentFundingLocked.WhenSome(
 				func(f lnwire.FundingTxidFlags) {
 					l.notePeerLocked(f.Txid)

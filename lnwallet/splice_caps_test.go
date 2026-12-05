@@ -1,0 +1,237 @@
+package lnwallet
+
+import (
+	"testing"
+
+	"github.com/btcsuite/btcd/btcutil"
+	"github.com/btcsuite/btcd/chaincfg/chainhash"
+	"github.com/lightningnetwork/lnd/channeldb"
+	"github.com/lightningnetwork/lnd/fn/v2"
+	"github.com/lightningnetwork/lnd/lnwire"
+	"github.com/stretchr/testify/require"
+)
+
+// capOf is a cap of the given number of bitcoin.
+func capOf(btc int64) lnwire.MilliSatoshi {
+	return lnwire.NewMSatFromSatoshis(btcutil.Amount(btc) *
+		btcutil.SatoshiPerBitcoin)
+}
+
+// cappedSplice returns a pair whose splice adds 1000 BTC of Alice's, with
+// in-flight caps set in its negotiation: Alice requires aliceCap of Bob, Bob
+// bobCap of Alice. Both applied their reserves and caps at a connection
+// before the splice; with lock, it has locked on both sides since.
+func cappedSplice(t *testing.T, aliceCap, bobCap lnwire.MilliSatoshi,
+	lock bool) (*LightningChannel, *LightningChannel, chainhash.Hash) {
+
+	t.Helper()
+
+	alice, bob, txid := splicedPair(t, 1_000*btcutil.SatoshiPerBitcoin, 0)
+	set := func(lc *LightningChannel, ours, theirs lnwire.MilliSatoshi) {
+		err := lc.channelState.UpdateSpliceRecord(txid,
+			func(r *channeldb.SpliceRecord) error {
+				if r.Negotiation == nil {
+					r.Negotiation = &channeldb.SpliceNegotiation{}
+				}
+				r.Negotiation.OurMaxInFlight = ours
+				r.Negotiation.TheirMaxInFlight = theirs
+
+				return nil
+			})
+		require.NoError(t, err)
+	}
+	set(alice, aliceCap, bobCap)
+	set(bob, bobCap, aliceCap)
+
+	for _, lc := range []*LightningChannel{alice, bob} {
+		lc.ApplySpliceReserves()
+		lc.ApplySpliceCaps(true)
+	}
+	if lock {
+		scid := lnwire.ShortChannelID{BlockHeight: 900_100, TxIndex: 4}
+		require.NoError(t, alice.LockPendingFunding(txid, scid))
+		require.NoError(t, bob.LockPendingFunding(txid, scid))
+	}
+
+	return alice, bob, txid
+}
+
+// reconnect applies reserves and caps on both sides, as at a connection.
+func reconnect(alice, bob *LightningChannel, aliceSeesBob,
+	bobSeesAlice bool) (SpliceCaps, SpliceCaps) {
+
+	alice.ApplySpliceReserves()
+	bob.ApplySpliceReserves()
+
+	return alice.ApplySpliceCaps(aliceSeesBob),
+		bob.ApplySpliceCaps(bobSeesAlice)
+}
+
+// TestSpliceCapsApplied checks a splice raising both caps, between two nodes
+// that apply them: nothing changes until the splice locks and a connection
+// applies it. On that connection each side accepts up to the new cap from
+// the other, its own HTLCs keep the opening cap as a floor, and the rise is
+// reported; on the next, its own HTLCs go up to the new cap.
+func TestSpliceCapsApplied(t *testing.T) {
+	t.Parallel()
+
+	opening := capOf(10)
+	alice, bob, _ := cappedSplice(t, capOf(500), capOf(400), false)
+	require.Equal(t, opening, alice.channelState.RemoteChanCfg.MaxPendingAmount)
+	require.Equal(t, opening, alice.channelState.LocalChanCfg.MaxPendingAmount)
+
+	scid := lnwire.ShortChannelID{BlockHeight: 900_100, TxIndex: 4}
+	txid := alice.pendingFundings[0].txid()
+	require.NoError(t, alice.LockPendingFunding(txid, scid))
+	require.NoError(t, bob.LockPendingFunding(txid, scid))
+
+	// The connection the lock takes effect at.
+	aliceCaps, _ := reconnect(alice, bob, true, true)
+	require.Equal(t, SpliceCaps{
+		Ours: capOf(500), Theirs: capOf(400), TheirsBefore: opening,
+	}, aliceCaps)
+	require.True(t, aliceCaps.Raised())
+	require.Equal(t, capOf(500),
+		alice.channelState.RemoteChanCfg.MaxPendingAmount)
+	require.Equal(t, capOf(400),
+		alice.channelState.LocalChanCfg.MaxPendingAmount)
+	require.Equal(t, opening, alice.spliceCapFloor)
+
+	// Alice's own HTLC above the opening cap waits for the next
+	// connection (her next HTLC ID is 3: splicedPair added 0 to 2); one
+	// under it goes.
+	big, _ := createHTLC(3, capOf(20))
+	_, err := alice.AddHTLC(big, nil)
+	require.ErrorIs(t, err, ErrMaxPendingAmount)
+	small, _ := createHTLC(3, capOf(5))
+	addAndReceiveHTLC(t, alice, bob, small, nil)
+	require.NoError(t, ForceStateTransition(alice, bob))
+
+	// The next connection: no floor, and the same HTLC goes; Bob, who
+	// applies Alice's 400 BTC cap on her, takes it.
+	aliceCaps, _ = reconnect(alice, bob, true, true)
+	require.False(t, aliceCaps.Raised())
+	require.Zero(t, alice.spliceCapFloor)
+
+	htlc, _ := createHTLC(4, capOf(20))
+	addAndReceiveHTLC(t, alice, bob, htlc, nil)
+	require.NoError(t, ForceStateTransition(alice, bob))
+
+	// Recorded, so a restart keeps it.
+	rec, found, err := alice.channelState.FetchSpliceReserves()
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, capOf(500), rec.InForceOurCap)
+	require.Equal(t, capOf(400), rec.InForceTheirCap)
+
+	restarted, err := restartChannel(alice)
+	require.NoError(t, err)
+	restarted.ApplySpliceReserves()
+	caps := restarted.ApplySpliceCaps(true)
+	require.False(t, caps.Raised())
+	require.Equal(t, capOf(400),
+		restarted.channelState.LocalChanCfg.MaxPendingAmount)
+}
+
+// TestSpliceCapsPeerDoesNotApply checks a peer without
+// option_splice_inflight_cap, which records the caps set in a splice but
+// holds us to the opening's: our HTLCs stay under the opening cap, while we
+// still raise the one we hold it to.
+func TestSpliceCapsPeerDoesNotApply(t *testing.T) {
+	t.Parallel()
+
+	opening := capOf(10)
+	alice, bob, _ := cappedSplice(t, capOf(500), capOf(400), true)
+
+	aliceCaps, _ := reconnect(alice, bob, false, true)
+	require.Equal(t, capOf(500), aliceCaps.Ours)
+	require.Equal(t, opening, aliceCaps.Theirs)
+	require.False(t, aliceCaps.Raised())
+	require.Equal(t, opening, alice.channelState.LocalChanCfg.MaxPendingAmount)
+
+	big, _ := createHTLC(3, capOf(20))
+	_, err := alice.AddHTLC(big, nil)
+	require.ErrorIs(t, err, ErrMaxPendingAmount)
+
+	// The peer upgrades: the cap rises at that connection, the opening's
+	// a floor for it.
+	aliceCaps, _ = reconnect(alice, bob, true, true)
+	require.True(t, aliceCaps.Raised())
+	require.Equal(t, opening, aliceCaps.TheirsBefore)
+	require.Equal(t, opening, alice.spliceCapFloor)
+}
+
+// TestSpliceCapsNeverSpliced checks that a channel never spliced keeps the
+// caps of its opening, with no floor and nothing reported.
+func TestSpliceCapsNeverSpliced(t *testing.T) {
+	t.Parallel()
+
+	alice, bob, err := CreateTestChannels(t, spliceChanTypes["anchors"])
+	require.NoError(t, err)
+
+	opening := alice.channelState.LocalChanCfg.MaxPendingAmount
+	aliceCaps, _ := reconnect(alice, bob, true, true)
+	require.Equal(t, opening, aliceCaps.Theirs)
+	require.False(t, aliceCaps.Raised())
+	require.Zero(t, alice.spliceCapFloor)
+	require.Equal(t, opening, alice.channelState.LocalChanCfg.MaxPendingAmount)
+}
+
+// TestSpliceCapsLockAtReestablish checks a lock completing at the
+// channel_reestablish exchange, which a node applying caps as its channel
+// loads hasn't applied yet: the peer, switching at the exchange, may offer
+// up to the splice's cap at once, which is accepted from then on; our own
+// HTLCs stay on the cap applied as the channel loaded.
+func TestSpliceCapsLockAtReestablish(t *testing.T) {
+	t.Parallel()
+
+	opening := capOf(10)
+	alice, bob, txid := cappedSplice(t, capOf(500), capOf(400), false)
+	reconnect(alice, bob, true, true)
+	require.Equal(t, opening, alice.channelState.RemoteChanCfg.MaxPendingAmount)
+
+	alice.ApplyReestablishCaps(fn.Some(txid), fn.Some(txid))
+	require.Equal(t, capOf(500),
+		alice.channelState.RemoteChanCfg.MaxPendingAmount)
+	require.Equal(t, opening, alice.channelState.LocalChanCfg.MaxPendingAmount)
+
+	// A name that isn't a pending splice raises nothing.
+	bob.ApplyReestablishCaps(fn.Some(chainhash.Hash{0x01}),
+		fn.Some(chainhash.Hash{0x01}))
+	require.Equal(t, opening, bob.channelState.RemoteChanCfg.MaxPendingAmount)
+}
+
+// TestSpliceCapsSubstitution checks a peer whose channel_reestablish names
+// less than the lock it sent (it lost its record): a peer applying the caps
+// holds us to the cap the named transaction gives, so our HTLCs keep that one
+// on this connection, and the next connection drops it. A peer that doesn't
+// apply them holds us to the opening's already, so nothing changes.
+func TestSpliceCapsSubstitution(t *testing.T) {
+	t.Parallel()
+
+	opening := capOf(10)
+	for _, applies := range []bool{true, false} {
+		alice, bob, _ := cappedSplice(t, capOf(500), capOf(400), true)
+		reconnect(alice, bob, applies, true)
+		reconnect(alice, bob, applies, true)
+		require.Zero(t, alice.spliceCapFloor)
+
+		current := alice.channelState.CurrentFundingOutpoint().Hash
+		funding := alice.channelState.FundingOutpoint.Hash
+		alice.ApplyReestablishCaps(fn.Some(current), fn.Some(funding))
+		if !applies {
+			require.Zero(t, alice.spliceCapFloor)
+			continue
+		}
+		require.Equal(t, opening, alice.spliceCapFloor)
+
+		big, _ := createHTLC(3, capOf(20))
+		_, err := alice.AddHTLC(big, nil)
+		require.ErrorIs(t, err, ErrMaxPendingAmount)
+
+		// Naming the splice itself substitutes nothing.
+		alice.ApplySpliceCaps(true)
+		alice.ApplyReestablishCaps(fn.Some(current), fn.Some(current))
+		require.Zero(t, alice.spliceCapFloor)
+	}
+}

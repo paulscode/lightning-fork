@@ -101,6 +101,11 @@ var deps = depDesc{
 	lnwire.UnifiedSigsOptional: {
 		lnwire.Blake2bOptional: {},
 	},
+	// The in-flight caps are set in splice messages, so applying them
+	// means nothing without splicing.
+	lnwire.SpliceInFlightCapOptional: {
+		lnwire.SpliceOptional: {},
+	},
 	// option_independent_secrets only ever applies through channel_type,
 	// so it depends on explicit channel type negotiation.
 	lnwire.IndependentSecretsOptional: {

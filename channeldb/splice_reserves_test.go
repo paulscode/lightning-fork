@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/btcsuite/btcd/btcutil"
+	"github.com/lightningnetwork/lnd/lnwire"
 	"github.com/stretchr/testify/require"
 )
 
@@ -15,8 +16,10 @@ func TestSpliceReservesEncoding(t *testing.T) {
 	r := SpliceReserves{
 		InForceLocal: 1_010_000, InForceRemote: 1_010_000,
 		OpeningLocal: 10_000, OpeningRemote: 20_000,
-		PeerCommitSeen: true,
-		Lenient:        []ReservePair{{Local: 10_000, Remote: 20_000}},
+		PeerCommitSeen:  true,
+		Lenient:         []ReservePair{{Local: 10_000, Remote: 20_000}},
+		InForceOurCap:   500_000_000,
+		InForceTheirCap: 400_000_000,
 	}
 	b, err := encodeSpliceReserves(r)
 	require.NoError(t, err)
@@ -45,5 +48,34 @@ func TestSpliceReservesEncoding(t *testing.T) {
 
 	b[33] = MaxLenientReserves + 1
 	_, err = decodeSpliceReserves(b)
+	require.Error(t, err)
+}
+
+// TestSpliceReservesCapsCompat checks the in-flight caps follow the rest of
+// the record: one written before them reads with none (the opening's), and a
+// build before them, reading only what it knows, gets the rest unchanged.
+func TestSpliceReservesCapsCompat(t *testing.T) {
+	t.Parallel()
+
+	r := SpliceReserves{
+		InForceLocal: 1_010_000, InForceRemote: 1_010_000,
+		OpeningLocal: 10_000, OpeningRemote: 20_000,
+		Lenient:         []ReservePair{{Local: 10_000, Remote: 20_000}},
+		InForceOurCap:   lnwire.MilliSatoshi(500_000_000),
+		InForceTheirCap: lnwire.MilliSatoshi(400_000_000),
+	}
+	b, err := encodeSpliceReserves(r)
+	require.NoError(t, err)
+
+	// Without the caps' 16 bytes: as an older build wrote it.
+	old := b[:len(b)-16]
+	got, err := decodeSpliceReserves(old)
+	require.NoError(t, err)
+	want := r
+	want.InForceOurCap, want.InForceTheirCap = 0, 0
+	require.Equal(t, want, got)
+
+	// A cut-off cap is an error, not a zero.
+	_, err = decodeSpliceReserves(b[:len(b)-3])
 	require.Error(t, err)
 }

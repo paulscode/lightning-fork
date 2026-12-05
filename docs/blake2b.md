@@ -557,6 +557,32 @@ that would draw on those coins are failed back with
 `temporary_channel_failure`. Payments to the peer, and the peer's other
 funds, are unaffected.
 
+**How much can be in flight.** A channel limits the total value of HTLCs
+each side may have in flight at once (`max_htlc_value_in_flight_msat`),
+set at opening from the channel's size. A splice now raises it with the
+new capacity (lightning-blake2b/bolts#20): each node says in the splice
+what it will accept, and it takes effect at the first reconnection after
+the splice locks, with the new reserves. It never goes down.
+
+- This node accepts up to its new value from any peer once the splice
+  counts.
+- It offers up to the peer's new value only to a peer that applies these
+  values itself (feature `splice-inflight-cap`, bits 516/517). Earlier
+  Lightning Fork releases recorded the values but kept holding the peer to
+  the opening's, so with them this node keeps to the opening's too.
+- When its own limit rises, a `channel_update` whose `max_htlc` was the
+  earlier limit is sent again with the new one. A `max_htlc` you set to
+  something else stays as you set it, and `lncli updatechanpolicy` can now
+  set it up to the new limit.
+
+A channel spliced before this release counts its earlier splices too, once
+both nodes run a release that applies the values.
+
+**A node without output lookup.** A node on Neutrino can't check the coins
+a peer adds to a splice, so it refuses a splice-in started by its peer at
+`splice_init`, saying why. Splices it starts, and the peer's splice-outs,
+work as usual.
+
 **Replacements.** The peer may replace a pending splice, its own or one
 this node started, at a fee rate at least as high (`tx_init_rbf`); the
 Core Lightning port does so when its user splices while one is pending.

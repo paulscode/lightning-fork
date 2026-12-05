@@ -241,6 +241,8 @@ func newManager(cfg Config, desc setDesc) (*Manager, error) {
 		if !cfg.Splice {
 			raw.Unset(lnwire.SpliceOptional)
 			raw.Unset(lnwire.SpliceRequired)
+			raw.Unset(lnwire.SpliceInFlightCapOptional)
+			raw.Unset(lnwire.SpliceInFlightCapRequired)
 		}
 		if cfg.NoTaprootOverlay {
 			raw.Unset(lnwire.SimpleTaprootOverlayChansOptional)

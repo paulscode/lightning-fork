@@ -568,3 +568,93 @@ func TestCreateEdgeHigher(t *testing.T) {
 	require.Equal(t, expectedInfo, info)
 	require.Equal(t, expectedEdge, edge)
 }
+
+// TestRaiseMaxHTLC checks the channel_update after a splice raised the max
+// in-flight value our HTLCs are held to: a policy limited to the earlier value
+// rises to the new one, within the channel's capacity, keeping its fees; one
+// the operator set to anything else is left alone, and nothing is sent.
+func TestRaiseMaxHTLC(t *testing.T) {
+	t.Parallel()
+
+	chanPoint := wire.OutPoint{Hash: chainhash.Hash{1}, Index: 2}
+	other := wire.OutPoint{Hash: chainhash.Hash{3}, Index: 0}
+	const (
+		from = lnwire.MilliSatoshi(990_000_000)
+		to   = lnwire.MilliSatoshi(1_980_000_000)
+	)
+
+	run := func(maxHTLC lnwire.MilliSatoshi, capacity btcutil.Amount) (
+		[]discovery.EdgeWithInfo, map[wire.OutPoint]models.ForwardingPolicy) {
+
+		var (
+			sent     []discovery.EdgeWithInfo
+			policies map[wire.OutPoint]models.ForwardingPolicy
+		)
+		policy := models.ChannelEdgePolicy{
+			Version:                   lnwire.GossipVersion1,
+			MessageFlags:              lnwire.ChanUpdateRequiredMaxHtlc,
+			MaxHTLC:                   maxHTLC,
+			FeeBaseMSat:               1_000,
+			FeeProportionalMillionths: 250,
+			TimeLockDelta:             80,
+			SigBytes:                  []byte{1},
+		}
+		otherPolicy := policy
+		m := Manager{
+			ForAllOutgoingChannels: func(_ context.Context,
+				cb func(*models.ChannelEdgeInfo,
+					*models.ChannelEdgePolicy) error,
+				_ func()) error {
+
+				err := cb(&models.ChannelEdgeInfo{
+					ChannelPoint: chanPoint, Capacity: capacity,
+				}, &policy)
+				if err != nil {
+					return err
+				}
+
+				return cb(&models.ChannelEdgeInfo{
+					ChannelPoint: other, Capacity: capacity,
+				}, &otherPolicy)
+			},
+			PropagateChanPolicyUpdate: func(
+				e []discovery.EdgeWithInfo) error {
+
+				sent = e
+
+				return nil
+			},
+			UpdateForwardingPolicies: func(
+				p map[wire.OutPoint]models.ForwardingPolicy) {
+
+				policies = p
+			},
+		}
+		err := m.RaiseMaxHTLC(context.Background(), chanPoint, from, to)
+		require.NoError(t, err)
+		require.Equal(t, maxHTLC, otherPolicy.MaxHTLC,
+			"another channel changed")
+
+		return sent, policies
+	}
+
+	// Limited to the earlier value: raised, fees kept, signature cleared.
+	sent, policies := run(from, 2_000_000)
+	require.Len(t, sent, 1)
+	require.Equal(t, to, sent[0].Edge.MaxHTLC)
+	require.Equal(t, lnwire.MilliSatoshi(1_000), sent[0].Edge.FeeBaseMSat)
+	require.Nil(t, sent[0].Edge.SigBytes)
+	require.Equal(t, to, policies[chanPoint].MaxHTLC)
+	require.Equal(t, uint32(80), policies[chanPoint].TimeLockDelta)
+
+	// Within the capacity.
+	sent, _ = run(from, 1_500_000)
+	require.Len(t, sent, 1)
+	require.Equal(t, lnwire.MilliSatoshi(1_500_000_000),
+		sent[0].Edge.MaxHTLC)
+
+	// Set otherwise by the operator: nothing.
+	sent, policies = run(500_000_000, 2_000_000)
+	require.Empty(t, sent)
+	require.Empty(t, policies)
+}
