@@ -5,6 +5,7 @@ import (
 
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/btcsuite/btcd/wire"
+	"github.com/lightningnetwork/lnd/channeldb"
 	"github.com/lightningnetwork/lnd/fn/v2"
 	"github.com/lightningnetwork/lnd/lnwire"
 )
@@ -13,8 +14,9 @@ import (
 // the cap the peer's HTLCs are held to (Ours), the one our new HTLCs may go up
 // to with this peer (Theirs), the latter as of the channel's last connection
 // (TheirsBefore) and at its opening (Opening), the one our new HTLCs keep on
-// this connection if lower (Floor, zero for none), and the cap our
-// channel_update's max_htlc was last raised to (Advertised, zero for none).
+// this connection if lower (Floor, zero for none), the cap our
+// channel_update's max_htlc was last raised to (Advertised, zero for none), and
+// whether the peer applies the caps (PeerApplies).
 type SpliceCaps struct {
 	Ours         lnwire.MilliSatoshi
 	Theirs       lnwire.MilliSatoshi
@@ -22,6 +24,7 @@ type SpliceCaps struct {
 	Opening      lnwire.MilliSatoshi
 	Floor        lnwire.MilliSatoshi
 	Advertised   lnwire.MilliSatoshi
+	PeerApplies  bool
 }
 
 // Raised says the cap our new HTLCs may go up to rose at this connection.
@@ -36,6 +39,12 @@ func (c SpliceCaps) Advertise() bool {
 	return c.Floor == 0 && c.Theirs > max(c.Opening, c.Advertised)
 }
 
+// Withdraw says a channel_update we raised should come back to the opening
+// cap: the peer no longer applies the caps, so our HTLCs no longer go above it.
+func (c SpliceCaps) Withdraw() bool {
+	return !c.PeerApplies && c.Advertised > c.Opening
+}
+
 // AdvertiseFrom is the max_htlc a channel_update may still be at to follow a
 // rise: the opening cap, and the one it was last raised to.
 func (c SpliceCaps) AdvertiseFrom() []lnwire.MilliSatoshi {
@@ -47,26 +56,23 @@ func (c SpliceCaps) AdvertiseFrom() []lnwire.MilliSatoshi {
 	return from
 }
 
-// RecordAdvertisedCap records that our channel_update was brought to the cap
-// given after a splice, or that the operator's max_htlc was left as it is
-// (SpliceCaps.Advertise): nothing is tried again until the cap rises past it.
+// RecordAdvertisedCap records the cap our channel_update was brought to after
+// a splice (zero: the opening's), or that the operator's max_htlc was left as
+// it is (SpliceCaps.Advertise, Withdraw): nothing is tried again until the
+// cap changes past it. In one transaction with the read, as another
+// connection's channel may be writing the record.
 func (lc *LightningChannel) RecordAdvertisedCap(advertised lnwire.MilliSatoshi) {
-	lc.Lock()
-	defer lc.Unlock()
+	err := lc.channelState.UpdateSpliceReserves(
+		func(r *channeldb.SpliceReserves) bool {
+			if r.AdvertisedTheirCap == advertised {
+				return false
+			}
+			r.AdvertisedTheirCap = advertised
 
-	state := lc.channelState
-	rec, found, err := state.FetchSpliceReserves()
-	if err != nil || !found {
-		lc.log.Errorf("unable to read splice reserves: found=%v, %v",
-			found, err)
-
-		return
-	}
-	if rec.AdvertisedTheirCap == advertised {
-		return
-	}
-	rec.AdvertisedTheirCap = advertised
-	if err := state.PutSpliceReserves(rec); err != nil {
+			return true
+		},
+	)
+	if err != nil {
 		lc.log.Errorf("unable to record splice in-flight caps: %v",
 			err)
 	}
@@ -124,10 +130,18 @@ func (lc *LightningChannel) ApplySpliceCaps(peerApplies bool) SpliceCaps {
 		theirs = opening.OpeningTheirs
 	}
 
-	// The config's caps never fall.
+	// The config's caps never fall, and a rise is written to the stored
+	// channel at once: a restart before the next commitment would find
+	// the lower one there otherwise.
 	curTheirs, curOurs := state.MaxPendingAmounts()
 	cfgTheirs, cfgOurs := max(theirs, curTheirs), max(ours, curOurs)
-	state.SetMaxPendingAmounts(cfgTheirs, cfgOurs)
+	if cfgTheirs != curTheirs || cfgOurs != curOurs {
+		err := state.RaiseMaxPendingAmounts(cfgTheirs, cfgOurs)
+		if err != nil {
+			lc.log.Errorf("unable to store splice in-flight caps: %v",
+				err)
+		}
+	}
 
 	rec, found, err := state.FetchSpliceReserves()
 	if err != nil {
@@ -142,8 +156,9 @@ func (lc *LightningChannel) ApplySpliceCaps(peerApplies bool) SpliceCaps {
 	}
 	caps := SpliceCaps{
 		Ours: cfgOurs, Theirs: theirs, TheirsBefore: before,
-		Opening:    opening.OpeningTheirs,
-		Advertised: rec.AdvertisedTheirCap,
+		Opening:     opening.OpeningTheirs,
+		Advertised:  rec.AdvertisedTheirCap,
+		PeerApplies: peerApplies,
 	}
 
 	// Our new HTLCs: at most the peer's cap for them, which the config
@@ -162,11 +177,15 @@ func (lc *LightningChannel) ApplySpliceCaps(peerApplies bool) SpliceCaps {
 	if err != nil || !found {
 		return caps
 	}
-	if rec.InForceOurCap == cfgOurs && rec.InForceTheirCap == theirs {
-		return caps
-	}
-	rec.InForceOurCap, rec.InForceTheirCap = cfgOurs, theirs
-	if err := state.PutSpliceReserves(rec); err != nil {
+	err = state.UpdateSpliceReserves(func(r *channeldb.SpliceReserves) bool {
+		if r.InForceOurCap == cfgOurs && r.InForceTheirCap == theirs {
+			return false
+		}
+		r.InForceOurCap, r.InForceTheirCap = cfgOurs, theirs
+
+		return true
+	})
+	if err != nil {
 		lc.log.Errorf("unable to record splice in-flight caps: %v",
 			err)
 	}
@@ -220,7 +239,11 @@ func (lc *LightningChannel) ApplyReestablishCaps(ours,
 			o, _, ok := capsFor(p.OutPoint)
 			local, cur := state.MaxPendingAmounts()
 			if ok && o > cur {
-				state.SetMaxPendingAmounts(local, o)
+				err := state.RaiseMaxPendingAmounts(local, o)
+				if err != nil {
+					lc.log.Errorf("unable to store splice "+
+						"in-flight caps: %v", err)
+				}
 				lc.log.Infof("splice in-flight caps: the lock of "+
 					"%v completes at this channel_reestablish; "+
 					"the peer may offer %v from now (was %v)",

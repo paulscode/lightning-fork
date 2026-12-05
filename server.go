@@ -6592,13 +6592,18 @@ func requiredRemoteMaxValue(chanAmt btcutil.Amount) lnwire.MilliSatoshi {
 	return lnwire.NewMSatFromSatoshis(chanAmt) - reserve
 }
 
-// spliceCapRaised raises a channel's channel_update htlc_maximum_msat that was
-// limited to the max in-flight value a splice has now raised (bolts#20). On
+// spliceCapRaised brings a channel's channel_update htlc_maximum_msat that is
+// one of the caps in from to the max in-flight value our HTLCs may now go up
+// to (bolts#20). On
 // its own goroutine: the peer calls it while loading the channel, and the
 // update goes through the gossiper.
 func (s *server) spliceCapRaised(chanPoint wire.OutPoint,
 	from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi, done func()) {
 
+	// Not once the server is stopping: its wait group may be waited on.
+	if s.Stopped() {
+		return
+	}
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -6608,13 +6613,13 @@ func (s *server) spliceCapRaised(chanPoint wire.OutPoint,
 		)
 		defer cancel()
 
-		found, err := s.localChanMgr.RaiseMaxHTLC(
+		found, err := s.localChanMgr.FollowMaxHTLC(
 			ctx, chanPoint, from, to,
 		)
 		switch {
 		case err != nil:
-			srvrLog.Warnf("Channel %v: unable to raise max_htlc after "+
-				"a splice: %v", chanPoint, err)
+			srvrLog.Warnf("Channel %v: unable to bring max_htlc to "+
+				"its in-flight cap: %v", chanPoint, err)
 
 		// Not in the graph under its current funding yet: tried
 		// again at the next connection.

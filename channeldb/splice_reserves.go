@@ -154,6 +154,55 @@ func (c *OpenChannel) PutSpliceReserves(r SpliceReserves) error {
 	}, func() {})
 }
 
+// UpdateSpliceReserves reads, changes and writes the channel's SpliceReserves
+// in one transaction, so a write from another connection's channel can't come
+// in between. update returns false to leave the record as it was. A channel
+// with no record, not yet saved, or without a database keeps nothing.
+func (c *OpenChannel) UpdateSpliceReserves(
+	update func(r *SpliceReserves) bool) error {
+
+	c.Lock()
+	defer c.Unlock()
+
+	if c.Db == nil {
+		return nil
+	}
+
+	return kvdb.Update(c.Db.backend, func(tx kvdb.RwTx) error {
+		chanBucket, err := fetchChanBucketRw(
+			tx, c.IdentityPub, &c.FundingOutpoint, c.ChainHash,
+		)
+		switch {
+		case errors.Is(err, ErrNoChanDBExists),
+			errors.Is(err, ErrNoActiveChannels),
+			errors.Is(err, ErrChannelNotFound):
+
+			return nil
+
+		case err != nil:
+			return err
+		}
+
+		value := chanBucket.Get(spliceReservesKey)
+		if value == nil {
+			return nil
+		}
+		r, err := decodeSpliceReserves(value)
+		if err != nil {
+			return err
+		}
+		if !update(&r) {
+			return nil
+		}
+		value, err = encodeSpliceReserves(r)
+		if err != nil {
+			return err
+		}
+
+		return chanBucket.Put(spliceReservesKey, value)
+	}, func() {})
+}
+
 func encodeSpliceReserves(r SpliceReserves) ([]byte, error) {
 	if len(r.Lenient) > MaxLenientReserves {
 		r.Lenient = r.Lenient[len(r.Lenient)-MaxLenientReserves:]

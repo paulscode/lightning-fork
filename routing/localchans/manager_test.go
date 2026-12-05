@@ -569,11 +569,11 @@ func TestCreateEdgeHigher(t *testing.T) {
 	require.Equal(t, expectedEdge, edge)
 }
 
-// TestRaiseMaxHTLC checks the channel_update after a splice raised the max
+// TestFollowMaxHTLC checks the channel_update after a splice raised the max
 // in-flight value our HTLCs are held to: a policy limited to the earlier value
 // rises to the new one, within the channel's capacity, keeping its fees; one
 // the operator set to anything else is left alone, and nothing is sent.
-func TestRaiseMaxHTLC(t *testing.T) {
+func TestFollowMaxHTLC(t *testing.T) {
 	t.Parallel()
 
 	chanPoint := wire.OutPoint{Hash: chainhash.Hash{1}, Index: 2}
@@ -630,7 +630,7 @@ func TestRaiseMaxHTLC(t *testing.T) {
 				policies = p
 			},
 		}
-		found, err := m.RaiseMaxHTLC(
+		found, err := m.FollowMaxHTLC(
 			context.Background(), chanPoint,
 			[]lnwire.MilliSatoshi{1, from}, to,
 		)
@@ -661,6 +661,47 @@ func TestRaiseMaxHTLC(t *testing.T) {
 	sent, policies = run(to, 2_000_000)
 	require.Empty(t, sent)
 	require.Empty(t, policies)
+
+	// Back down to the opening cap from the one raised to, with a peer
+	// that stopped applying the caps.
+	down := func() []discovery.EdgeWithInfo {
+		var sent []discovery.EdgeWithInfo
+		policy := models.ChannelEdgePolicy{
+			MessageFlags: lnwire.ChanUpdateRequiredMaxHtlc,
+			MaxHTLC:      to,
+		}
+		m := Manager{
+			ForAllOutgoingChannels: func(_ context.Context,
+				cb func(*models.ChannelEdgeInfo,
+					*models.ChannelEdgePolicy) error,
+				_ func()) error {
+
+				return cb(&models.ChannelEdgeInfo{
+					ChannelPoint: chanPoint,
+					Capacity:     2_000_000,
+				}, &policy)
+			},
+			PropagateChanPolicyUpdate: func(
+				e []discovery.EdgeWithInfo) error {
+
+				sent = e
+
+				return nil
+			},
+			UpdateForwardingPolicies: func(
+				map[wire.OutPoint]models.ForwardingPolicy) {
+			},
+		}
+		found, err := m.FollowMaxHTLC(context.Background(), chanPoint,
+			[]lnwire.MilliSatoshi{to}, from)
+		require.NoError(t, err)
+		require.True(t, found)
+
+		return sent
+	}
+	sent = down()
+	require.Len(t, sent, 1)
+	require.Equal(t, from, sent[0].Edge.MaxHTLC)
 
 	// Set otherwise by the operator: nothing.
 	sent, policies = run(500_000_000, 2_000_000)

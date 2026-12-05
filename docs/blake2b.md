@@ -561,8 +561,11 @@ funds, are unaffected.
 each side may have in flight at once (`max_htlc_value_in_flight_msat`),
 set at opening from the channel's size. A splice now raises it with the
 new capacity (lightning-blake2b/bolts#20): each node says in the splice
-what it will accept, and it takes effect at the first reconnection after
-the splice locks, with the new reserves. It never goes down.
+what it will accept, as it would at opening for the new size, and it takes
+effect at the first reconnection after the splice locks, with the new
+reserves. It never goes down. A limit set lower at opening (an `openchannel`
+`--remote_max_value_in_flight_msat`, or a channel acceptor) is raised by the
+next splice to the usual one for the new size.
 
 - This node accepts up to its new value from any peer once the splice
   counts.
@@ -572,15 +575,19 @@ the splice locks, with the new reserves. It never goes down.
   the opening's, so with them this node keeps to the opening's too.
 - On the connection the limit rises at, this node's own new HTLCs keep the
   earlier one; from the next, they go up to the new one, and a
-  `channel_update` whose `max_htlc` was an earlier limit is sent again with
+  `channel_update` whose `max_htlc` was the earlier limit is sent again with
   the new one. A `max_htlc` you set to something else stays as you set it,
   and `lncli updatechanpolicy` can now set it up to the new limit.
 - If the peer stops applying the values (it goes back to an earlier
   release, or turns splicing off), this node's new HTLCs keep to the
-  opening's limit again, while the ones already in flight stay valid.
+  opening's limit again, while the ones already in flight stay valid, and
+  a `max_htlc` it raised goes back to the opening's.
+- Going back to an earlier release keeps the higher limits already applied
+  for the peer's HTLCs and this node's.
 
-A channel spliced before this release counts its earlier splices too, once
-both nodes run a release that applies the values.
+Only splices made while both nodes ran Lightning Fork 0.21.8-beta-blake2b.24.4
+or later carry these values; a channel spliced before keeps its opening limit
+until its next splice.
 
 **A node without output lookup.** A node on Neutrino can't check the coins
 a peer adds to a splice, so it refuses a splice-in started by its peer at

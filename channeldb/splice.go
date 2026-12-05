@@ -229,17 +229,64 @@ func (c *OpenChannel) MaxPendingAmounts() (lnwire.MilliSatoshi,
 	return c.LocalChanCfg.MaxPendingAmount, c.RemoteChanCfg.MaxPendingAmount
 }
 
-// SetMaxPendingAmounts sets the max_htlc_value_in_flight_msat our HTLCs are
-// held to and the one the peer's are, in memory: a spliced channel's, as
-// raised by its splices.
-func (c *OpenChannel) SetMaxPendingAmounts(local,
-	remote lnwire.MilliSatoshi) {
+// RaiseMaxPendingAmounts raises the max_htlc_value_in_flight_msat our HTLCs
+// are held to (local) and the one the peer's are (remote), never lowering
+// either, in memory and in the stored channel at once: a spliced channel's,
+// as raised by its splices. Every commitment is checked against them, so one
+// raised in memory only would fall back at a restart before the next
+// commitment wrote it, with an HTLC offered under it possibly in flight, and a
+// build that doesn't apply them reads them from the stored channel too.
+func (c *OpenChannel) RaiseMaxPendingAmounts(local,
+	remote lnwire.MilliSatoshi) error {
 
 	c.Lock()
 	defer c.Unlock()
 
-	c.LocalChanCfg.MaxPendingAmount = local
-	c.RemoteChanCfg.MaxPendingAmount = remote
+	c.LocalChanCfg.MaxPendingAmount = max(
+		c.LocalChanCfg.MaxPendingAmount, local,
+	)
+	c.RemoteChanCfg.MaxPendingAmount = max(
+		c.RemoteChanCfg.MaxPendingAmount, remote,
+	)
+	if c.Db == nil {
+		return nil
+	}
+
+	return kvdb.Update(c.Db.backend, func(tx kvdb.RwTx) error {
+		chanBucket, err := fetchChanBucketRw(
+			tx, c.IdentityPub, &c.FundingOutpoint, c.ChainHash,
+		)
+		switch {
+		// Not among the open channels (closed, or not yet saved):
+		// nothing to keep.
+		case errors.Is(err, ErrNoChanDBExists),
+			errors.Is(err, ErrNoActiveChannels),
+			errors.Is(err, ErrChannelNotFound):
+
+			return nil
+
+		case err != nil:
+			return err
+		}
+
+		stored, err := fetchOpenChannel(chanBucket, &c.FundingOutpoint)
+		if err != nil {
+			return err
+		}
+		if stored.LocalChanCfg.MaxPendingAmount >= local &&
+			stored.RemoteChanCfg.MaxPendingAmount >= remote {
+
+			return nil
+		}
+		stored.LocalChanCfg.MaxPendingAmount = max(
+			stored.LocalChanCfg.MaxPendingAmount, local,
+		)
+		stored.RemoteChanCfg.MaxPendingAmount = max(
+			stored.RemoteChanCfg.MaxPendingAmount, remote,
+		)
+
+		return putChanInfo(chanBucket, stored)
+	}, func() {})
 }
 
 // applySpliceLock sets a splice lock's fields on a channel.

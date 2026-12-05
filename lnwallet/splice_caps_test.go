@@ -89,7 +89,7 @@ func TestSpliceCapsApplied(t *testing.T) {
 	aliceCaps, _ := reconnect(alice, bob, true, true)
 	require.Equal(t, SpliceCaps{
 		Ours: capOf(500), Theirs: capOf(400), TheirsBefore: opening,
-		Opening: opening, Floor: opening,
+		Opening: opening, Floor: opening, PeerApplies: true,
 	}, aliceCaps)
 	require.True(t, aliceCaps.Raised())
 	require.Equal(t, capOf(500),
@@ -309,4 +309,78 @@ func TestSpliceCapsAdvertise(t *testing.T) {
 	require.True(t, caps.Advertise())
 	require.Equal(t, []lnwire.MilliSatoshi{opening, capOf(400)},
 		caps.AdvertiseFrom())
+}
+
+// TestSpliceCapsStoredWhenApplied checks that a raised cap is written to the
+// stored channel as it is applied, not only with the next commitment: Alice
+// offers an HTLC above the opening cap and restarts before Bob's
+// commitment_signed reaches her, and Bob no longer applies the caps at the
+// next connection. Without the write, her cap would fall back to the stored
+// opening one and Bob's commitment carrying her HTLC would be refused.
+func TestSpliceCapsStoredWhenApplied(t *testing.T) {
+	t.Parallel()
+
+	opening := capOf(10)
+	alice, bob, _ := cappedSplice(t, capOf(500), capOf(400), true)
+	reconnect(alice, bob, true, true)
+
+	// Stored at the connection that applied it, before any commitment.
+	stored, err := restartChannel(alice)
+	require.NoError(t, err)
+	require.Equal(t, capOf(400),
+		stored.channelState.LocalChanCfg.MaxPendingAmount)
+	require.Equal(t, capOf(500),
+		stored.channelState.RemoteChanCfg.MaxPendingAmount)
+
+	reconnect(alice, bob, true, true)
+	htlc, _ := createHTLC(3, capOf(20))
+	addAndReceiveHTLC(t, alice, bob, htlc, nil)
+	aliceSig, err := alice.SignNextCommitment(ctxb)
+	require.NoError(t, err)
+	require.NoError(t, bob.ReceiveNewCommitment(aliceSig.CommitSigs))
+	bobRev, _, _, err := bob.RevokeCurrentCommitment()
+	require.NoError(t, err)
+	_, _, err = alice.ReceiveRevocation(bobRev)
+	require.NoError(t, err)
+
+	alice, err = restartChannel(alice)
+	require.NoError(t, err)
+	alice.ApplySpliceReserves()
+	caps := alice.ApplySpliceCaps(false)
+	require.Equal(t, opening, caps.Theirs)
+
+	bobSig, err := bob.SignNextCommitment(ctxb)
+	require.NoError(t, err)
+	require.NoError(t, alice.ReceiveNewCommitment(bobSig.CommitSigs))
+}
+
+// TestSpliceCapsWithdraw checks a peer that stops applying the caps after our
+// channel_update was raised: it is brought back to the opening cap, once, and
+// raised again when the peer applies them again.
+func TestSpliceCapsWithdraw(t *testing.T) {
+	t.Parallel()
+
+	opening := capOf(10)
+	alice, bob, _ := cappedSplice(t, capOf(500), capOf(400), true)
+	reconnect(alice, bob, true, true)
+	caps, _ := reconnect(alice, bob, true, true)
+	require.True(t, caps.Advertise())
+	alice.RecordAdvertisedCap(caps.Theirs)
+
+	caps, _ = reconnect(alice, bob, false, true)
+	require.False(t, caps.Advertise())
+	require.True(t, caps.Withdraw())
+	alice.RecordAdvertisedCap(0)
+
+	caps, _ = reconnect(alice, bob, false, true)
+	require.False(t, caps.Withdraw())
+
+	// The peer applies them again: from the opening cap, after the
+	// connection the cap rises at.
+	caps, _ = reconnect(alice, bob, true, true)
+	require.True(t, caps.Raised())
+	require.False(t, caps.Advertise())
+	caps, _ = reconnect(alice, bob, true, true)
+	require.True(t, caps.Advertise())
+	require.Equal(t, []lnwire.MilliSatoshi{opening}, caps.AdvertiseFrom())
 }
