@@ -510,8 +510,9 @@ func (r *Manager) getHtlcAmtLimits(ch *channeldb.OpenChannel) (
 // splice raised it (bolts#20), or back to the opening's with a peer that
 // stopped applying it. Only a policy whose htlc_maximum_msat is one of the caps
 // in `from` (the opening's, as funding sets it, or one it was brought to
-// before) is changed: one the operator set otherwise is theirs to keep. The
-// new value never exceeds the channel's capacity. found says the channel's
+// before), or that cap lowered to the channel's capacity, is changed: one the
+// operator set otherwise is theirs to keep. The new value never exceeds the
+// channel's capacity. found says the channel's
 // edge and policy were found, changed or not.
 func (r *Manager) FollowMaxHTLC(ctx context.Context, chanPoint wire.OutPoint,
 	from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi) (bool, error) {
@@ -531,18 +532,26 @@ func (r *Manager) FollowMaxHTLC(ctx context.Context, chanPoint wire.OutPoint,
 			return nil
 		}
 		found = true
-		if !edge.MessageFlags.HasMaxHtlc() ||
-			!slices.Contains(from, edge.MaxHTLC) {
 
+		// Each cap in from as max_htlc can hold it: within the
+		// channel's capacity, to which a splice-out also lowers it.
+		capacity := lnwire.NewMSatFromSatoshis(info.Capacity)
+		within := func(v lnwire.MilliSatoshi) lnwire.MilliSatoshi {
+			if capacity != 0 && v > capacity {
+				return capacity
+			}
+
+			return v
+		}
+		ours := slices.ContainsFunc(from, func(
+			f lnwire.MilliSatoshi) bool {
+
+			return edge.MaxHTLC == f || edge.MaxHTLC == within(f)
+		})
+		if !edge.MessageFlags.HasMaxHtlc() || !ours {
 			return nil
 		}
-		newMax := to
-		if capacity := lnwire.NewMSatFromSatoshis(
-			info.Capacity,
-		); capacity != 0 && newMax > capacity {
-
-			newMax = capacity
-		}
+		newMax := within(to)
 		if newMax == edge.MaxHTLC {
 			return nil
 		}

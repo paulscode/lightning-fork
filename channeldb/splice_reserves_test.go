@@ -89,3 +89,39 @@ func TestSpliceReservesCapsCompat(t *testing.T) {
 	_, err = decodeSpliceReserves(b[:len(b)-3])
 	require.Error(t, err)
 }
+
+// TestPutSpliceReservesKeepsCaps checks that a whole-record write from the
+// reserves' code keeps the in-flight cap fields as stored, which only
+// UpdateSpliceReserves writes: a record read before such a write would
+// otherwise undo it.
+func TestPutSpliceReservesKeepsCaps(t *testing.T) {
+	t.Parallel()
+
+	fullDB, err := MakeTestDB(t)
+	require.NoError(t, err)
+	channel := createTestChannel(t, fullDB.ChannelStateDB(), openChannelOption())
+
+	stale := SpliceReserves{InForceLocal: 1_000, InForceRemote: 1_000}
+	require.NoError(t, channel.PutSpliceReserves(stale))
+
+	require.NoError(t, channel.UpdateSpliceReserves(
+		func(r *SpliceReserves) bool {
+			r.InForceTheirCap = 400_000_000
+			r.AdvertisedTheirCap = 400_000_000
+
+			return true
+		},
+	))
+
+	// The reserves' code writes the record it read before.
+	stale.PeerCommitSeen = true
+	require.NoError(t, channel.PutSpliceReserves(stale))
+
+	got, found, err := channel.FetchSpliceReserves()
+	require.NoError(t, err)
+	require.True(t, found)
+	require.True(t, got.PeerCommitSeen)
+	require.Equal(t, lnwire.MilliSatoshi(400_000_000), got.InForceTheirCap)
+	require.Equal(t, lnwire.MilliSatoshi(400_000_000),
+		got.AdvertisedTheirCap)
+}

@@ -122,17 +122,18 @@ func (c *OpenChannel) FetchSpliceReserves() (SpliceReserves, bool, error) {
 
 // PutSpliceReserves records the channel's SpliceReserves. A channel not yet
 // saved, or one without a database (as in tests), keeps nothing.
+//
+// The in-flight cap fields (InForceOurCap, InForceTheirCap,
+// AdvertisedTheirCap) are kept as stored: they are written only through
+// UpdateSpliceReserves, and a record read before one of those writes, from
+// the reserves' own code on another connection's channel, would otherwise
+// undo it.
 func (c *OpenChannel) PutSpliceReserves(r SpliceReserves) error {
 	c.Lock()
 	defer c.Unlock()
 
 	if c.Db == nil {
 		return nil
-	}
-
-	value, err := encodeSpliceReserves(r)
-	if err != nil {
-		return err
 	}
 
 	return kvdb.Update(c.Db.backend, func(tx kvdb.RwTx) error {
@@ -147,6 +148,21 @@ func (c *OpenChannel) PutSpliceReserves(r SpliceReserves) error {
 			return nil
 
 		case err != nil:
+			return err
+		}
+
+		w := r
+		if old := chanBucket.Get(spliceReservesKey); old != nil {
+			stored, err := decodeSpliceReserves(old)
+			if err != nil {
+				return err
+			}
+			w.InForceOurCap = stored.InForceOurCap
+			w.InForceTheirCap = stored.InForceTheirCap
+			w.AdvertisedTheirCap = stored.AdvertisedTheirCap
+		}
+		value, err := encodeSpliceReserves(w)
+		if err != nil {
 			return err
 		}
 
