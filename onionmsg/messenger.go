@@ -164,12 +164,13 @@ type sendOptions struct {
 // ReplyPathID has the send build the reply path itself, carrying pathID,
 // once it knows how the message leaves. Handed straight to the node that
 // reads it (a peer, or a one-hop blinded path whose introduction node is a
-// peer), the path starts at this node: that node sees the connection the
-// message arrives on anyway, and a path through a peer of ours would only
-// add a hop whose owner may drop messages from strangers (lnd's
-// channel-presence gate). Sent any other way, the path starts at a peer,
-// so the recipient learns a peer of ours and not us. The replyPath
-// argument of Send is ignored when this is set.
+// peer, or that path's last hop when it starts at us), the path starts at
+// this node: that node sees the connection the message arrives on anyway,
+// and a path through a peer of ours would only add a hop whose owner may
+// drop messages from strangers (lnd's channel-presence gate). Sent any
+// other way, the path starts at a peer, the one the message leaves through
+// when we have a channel with it, so the recipient learns a peer of ours
+// and not us. The replyPath argument of Send is ignored when this is set.
 func ReplyPathID(pathID []byte) SendOption {
 	return func(o *sendOptions) {
 		o.replyPathID = pathID
@@ -535,30 +536,24 @@ func offerPathSessionKey(pathSecret [32]byte,
 	return key
 }
 
-// isDirect reports whether a message handed to first goes straight to
-// whoever reads it: a node reached as a peer, or a one-hop blinded path
-// whose introduction node is that peer, which is then the recipient
-// itself. Either way that node sees where the message came from.
-func isDirect(dest Destination, first *btcec.PublicKey) bool {
-	if dest.NodeID != nil {
-		return first.IsEqual(dest.NodeID)
-	}
-	if dest.Path == nil || len(dest.Path.Hops) != 1 {
-		return false
-	}
-	intro, ok := dest.Path.IntroductionNode.(lnwire.PubkeyIntro)
-
-	return ok && intro.Pubkey != nil && first.IsEqual(intro.Pubkey)
-}
-
-// replyPathFor builds the reply path for a send: starting at this node when
-// the message goes straight to its destination, at a peer otherwise. See
+// replyPathFor builds the reply path for a send handed to first: starting at
+// this node when first is the node that reads the message (direct), and
+// otherwise at first when it is a peer we have a channel with, since the
+// message reached its recipient from there and the reply most likely finds
+// its way back the same way. Any other peer may be one the recipient can't
+// reach: a private node whose only channel is with us knows no other. See
 // ReplyPathID.
 func (m *Messenger) replyPathFor(ctx context.Context, pathID []byte,
-	direct bool) (*lnwire.BlindedPath, error) {
+	first *btcec.PublicKey, direct bool) (*lnwire.BlindedPath, error) {
 
 	if direct {
 		return m.buildPathToSelf(nil, pathID, nil)
+	}
+	withChannel, _ := m.introPeers(m.cfg.Peers())
+	for _, p := range withChannel {
+		if p.IsEqual(first) {
+			return m.buildPathToSelf(p, pathID, nil)
+		}
 	}
 
 	return m.BuildReplyPath(ctx, pathID)
@@ -791,12 +786,15 @@ func (m *Messenger) Send(ctx context.Context, dest Destination,
 		full *sphinx.BlindedPath
 		// first is the peer the onion message is handed to.
 		first *btcec.PublicKey
-		err   error
+		// direct says first is the node that reads it.
+		direct bool
+		err    error
 	)
 	if dest.Path != nil {
-		full, first, err = s.pathToBlindedPath(ctx, dest.Path)
+		full, first, direct, err = s.pathToBlindedPath(ctx, dest.Path)
 	} else {
 		full, first, err = s.pathToNode(ctx, dest.NodeID)
+		direct = err == nil && first.IsEqual(dest.NodeID)
 	}
 	if err != nil {
 		return err
@@ -804,7 +802,7 @@ func (m *Messenger) Send(ctx context.Context, dest Destination,
 
 	if options.replyPathID != nil {
 		replyPath, err = m.replyPathFor(
-			ctx, options.replyPathID, isDirect(dest, first),
+			ctx, options.replyPathID, first, direct,
 		)
 		if err != nil {
 			return fmt.Errorf("reply path: %w", err)
@@ -902,14 +900,16 @@ func (s *sender) pathToNode(ctx context.Context,
 // pathToBlindedPath builds the full blinded path for a message to a
 // recipient's blinded path: our own hops up to its introduction node, with
 // the last of them switching to the recipient's blinding point, followed
-// by the recipient's hops.
+// by the recipient's hops. It also says whether the peer the message is
+// handed to is the recipient itself: a one-hop path from a peer, after our
+// own hop when the path starts at us.
 func (s *sender) pathToBlindedPath(ctx context.Context,
 	path *lnwire.BlindedPath) (*sphinx.BlindedPath, *btcec.PublicKey,
-	error) {
+	bool, error) {
 
 	intro, err := s.m.ResolveIntro(ctx, path.IntroductionNode)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	recv := &sphinx.BlindedPath{
 		IntroductionPoint: intro,
@@ -928,22 +928,22 @@ func (s *sender) pathToBlindedPath(ctx context.Context,
 	if intro.IsEqual(s.m.cfg.NodeKey) {
 		recv, err = s.m.peelOwnHop(ctx, recv)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 		intro = recv.IntroductionPoint
 		if intro.IsEqual(s.m.cfg.NodeKey) {
-			return nil, nil, ErrDestinationIsSelf
+			return nil, nil, false, ErrDestinationIsSelf
 		}
 	}
 	hops, err := s.routeTo(ctx, intro)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 
 	// The introduction node is a peer: the recipient's path is the whole
 	// path.
 	if len(hops) == 1 {
-		return recv, intro, nil
+		return recv, intro, len(recv.BlindedHops) == 1, nil
 	}
 
 	// Our hops lead to the introduction node; the last of them is told
@@ -965,7 +965,7 @@ func (s *sender) pathToBlindedPath(ctx context.Context,
 	}
 	info, err := buildBlindedPath(ours, datas, nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	full := &sphinx.BlindedPath{
 		IntroductionPoint: info.Path.IntroductionPoint,
@@ -975,7 +975,7 @@ func (s *sender) pathToBlindedPath(ctx context.Context,
 		),
 	}
 
-	return full, hops[0], nil
+	return full, hops[0], false, nil
 }
 
 // peelOwnHop processes the first hop of a blinded path that starts at this
