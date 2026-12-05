@@ -183,6 +183,17 @@ func (m *Machine) checkSpliceInit(msg *lnwire.SpliceInit) (string, string) {
 			"reserve of %v", theirBalance+contribution, reserve)
 	}
 
+	// A splice-in puts in the peer's coins, each checked on our backend
+	// as it is added: one that can't look them up (a light client) would
+	// refuse the first at tx_add_input. Said here instead, before
+	// anything is built; a splice that adds none of the peer's coins
+	// still works.
+	if contribution > 0 && !canCheckOutputs(m.cfg.Chain) {
+		return codePeerContribUnsupp, "this node can't check the " +
+			"coins a splice-in adds (no output lookup on its " +
+			"backend); one adding none works"
+	}
+
 	capacity := state.Capacity + contribution
 	if contribution > 0 && m.cfg.Policy.MaxChannelSize > 0 &&
 		capacity > m.cfg.Policy.MaxChannelSize {
@@ -287,28 +298,30 @@ func peerWitnessWeight(pkScript []byte) (int64, error) {
 // checkPeerInput applies this node's policy to an input the peer adds: not
 // one of our own outpoints, and confirmed, unspent and not a coinbase output
 // as our backend sees it, with the value and script the peer claims.
+//
+// The errors don't name the outpoint: the tx_abort they end up in already
+// does, and a peer keeps only the first 160 bytes of its reason, which two
+// outpoints nearly fill before the cause.
 func (m *Machine) checkPeerInput(in *interactivetx.Input) error {
 	if m.cfg.IsOurOutpoint != nil && m.cfg.IsOurOutpoint(in.OutPoint) {
-		return fmt.Errorf("input %v is ours", in.OutPoint)
+		return errors.New("it is ours")
 	}
 
 	out, confs, coinbase, err := m.cfg.Chain.ConfirmedOutput(in.OutPoint)
 	switch {
 	case err != nil:
-		return fmt.Errorf("input %v not found unspent: %w",
-			in.OutPoint, err)
+		return fmt.Errorf("not found unspent: %w", err)
 
 	case confs < 1:
-		return fmt.Errorf("input %v unconfirmed", in.OutPoint)
+		return errors.New("unconfirmed")
 
 	case coinbase:
-		return fmt.Errorf("input %v is a coinbase output", in.OutPoint)
+		return errors.New("it is a coinbase output")
 
 	case out.Value != int64(in.Value) ||
 		!bytes.Equal(out.PkScript, in.PkScript):
 
-		return fmt.Errorf("input %v doesn't match the chain",
-			in.OutPoint)
+		return errors.New("it doesn't match the chain")
 	}
 
 	return nil
@@ -656,4 +669,18 @@ func coinOutpoints(coins []Coin) []wire.OutPoint {
 	}
 
 	return ops
+}
+
+// OutputChecker is a Chain that can say whether it can look up an unspent
+// output at all (Chain.ConfirmedOutput), as a light client's backend can't.
+type OutputChecker interface {
+	CanCheckOutputs() bool
+}
+
+// canCheckOutputs reports whether the chain can look up a peer's coins: yes
+// unless it says otherwise.
+func canCheckOutputs(c Chain) bool {
+	oc, ok := c.(OutputChecker)
+
+	return !ok || oc.CanCheckOutputs()
 }

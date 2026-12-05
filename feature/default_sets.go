@@ -189,4 +189,10 @@ var defaultSetDesc = setDesc{
 		SetInit:    {}, // I
 		SetNodeAnn: {}, // N
 	},
+	// Signalled so a peer knows this node applies the in-flight caps set
+	// in splices, and may offer up to them. Unset with splicing.
+	lnwire.SpliceInFlightCapOptional: {
+		SetInit:    {}, // I
+		SetNodeAnn: {}, // N
+	},
 }

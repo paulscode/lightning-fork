@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -485,7 +486,120 @@ func (r *Manager) getHtlcAmtLimits(ch *channeldb.OpenChannel) (
 	// return the max in-flight value.
 	maxAmt := ch.LocalChanCfg.ChannelStateBounds.MaxPendingAmount
 
+	// After a splice the max in-flight value our HTLCs are held to can be
+	// higher than the opening's (bolts#20): the one applied at the
+	// channel's last connection is recorded with its reserves.
+	// It's the one recorded as applied at the last connection, whatever
+	// the config says: that can hold a higher one our HTLCs no longer go
+	// up to, with a peer that stopped applying the caps.
+	rec, found, err := ch.FetchSpliceReserves()
+	switch {
+	case err != nil:
+		log.Warnf("Channel %v: unable to read its in-flight cap, using "+
+			"the channel's: %v", ch.FundingOutpoint, err)
+
+	case found && rec.InForceTheirCap != 0:
+		maxAmt = rec.InForceTheirCap
+	}
+
 	return ch.LocalChanCfg.MinHTLC, maxAmt, nil
+}
+
+// FollowMaxHTLC brings the htlc_maximum_msat of our channel_update for a
+// channel to `to`, the max in-flight value our HTLCs may go up to after a
+// splice raised it (bolts#20), or back to the opening's with a peer that
+// stopped applying it. Only a policy whose htlc_maximum_msat is one of the caps
+// in `from` (the opening's, as funding sets it, or one it was brought to
+// before), or that cap lowered to the channel's capacity, is changed: one the
+// operator set otherwise is theirs to keep. The new value never exceeds the
+// channel's capacity. found says the channel's
+// edge and policy were found, changed or not.
+func (r *Manager) FollowMaxHTLC(ctx context.Context, chanPoint wire.OutPoint,
+	from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi) (bool, error) {
+
+	r.policyUpdateLock.Lock()
+	defer r.policyUpdateLock.Unlock()
+
+	var (
+		found            bool
+		edgesToUpdate    []discovery.EdgeWithInfo
+		policiesToUpdate = make(map[wire.OutPoint]models.ForwardingPolicy)
+	)
+	processChan := func(info *models.ChannelEdgeInfo,
+		edge *models.ChannelEdgePolicy) error {
+
+		if info.ChannelPoint != chanPoint || edge == nil {
+			return nil
+		}
+		found = true
+
+		// Each cap in from as max_htlc can hold it: within the
+		// channel's capacity, to which a splice-out also lowers it.
+		capacity := lnwire.NewMSatFromSatoshis(info.Capacity)
+		within := func(v lnwire.MilliSatoshi) lnwire.MilliSatoshi {
+			if capacity != 0 && v > capacity {
+				return capacity
+			}
+
+			return v
+		}
+		ours := slices.ContainsFunc(from, func(
+			f lnwire.MilliSatoshi) bool {
+
+			return edge.MaxHTLC == f || edge.MaxHTLC == within(f)
+		})
+		if !edge.MessageFlags.HasMaxHtlc() || !ours {
+			return nil
+		}
+		newMax := within(to)
+		if newMax == edge.MaxHTLC {
+			return nil
+		}
+		edge.MaxHTLC = newMax
+		edge.SigBytes = nil
+
+		edgesToUpdate = append(edgesToUpdate, discovery.EdgeWithInfo{
+			Info: info,
+			Edge: edge,
+		})
+
+		var inboundWireFee lnwire.Fee
+		edge.InboundFee.WhenSome(func(fee lnwire.Fee) {
+			inboundWireFee = fee
+		})
+		policiesToUpdate[info.ChannelPoint] = models.ForwardingPolicy{
+			BaseFee:       edge.FeeBaseMSat,
+			FeeRate:       edge.FeeProportionalMillionths,
+			TimeLockDelta: uint32(edge.TimeLockDelta),
+			MinHTLCOut:    edge.MinHTLC,
+			MaxHTLC:       edge.MaxHTLC,
+			InboundFee:    models.NewInboundFeeFromWire(inboundWireFee),
+		}
+
+		return nil
+	}
+	err := r.ForAllOutgoingChannels(ctx, processChan, func() {
+		found = false
+		edgesToUpdate = nil
+		clear(policiesToUpdate)
+	})
+	if err != nil {
+		return false, err
+	}
+	if len(edgesToUpdate) == 0 {
+		return found, nil
+	}
+
+	if err := r.PropagateChanPolicyUpdate(edgesToUpdate); err != nil {
+		return found, err
+	}
+	r.UpdateForwardingPolicies(policiesToUpdate)
+
+	log.Infof("Channel %v: max_htlc now %v, the max in-flight value our "+
+		"HTLCs may go up to after its splices", chanPoint,
+		edgesToUpdate[0].Edge.MaxHTLC)
+
+	return true, nil
 }
 
 // makeFailureItem creates a lnrpc.FailedUpdate object.

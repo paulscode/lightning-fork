@@ -568,3 +568,210 @@ func TestCreateEdgeHigher(t *testing.T) {
 	require.Equal(t, expectedInfo, info)
 	require.Equal(t, expectedEdge, edge)
 }
+
+// TestFollowMaxHTLC checks the channel_update after a splice raised the max
+// in-flight value our HTLCs are held to: a policy limited to the earlier value
+// rises to the new one, within the channel's capacity, keeping its fees; one
+// the operator set to anything else is left alone, and nothing is sent.
+func TestFollowMaxHTLC(t *testing.T) {
+	t.Parallel()
+
+	chanPoint := wire.OutPoint{Hash: chainhash.Hash{1}, Index: 2}
+	other := wire.OutPoint{Hash: chainhash.Hash{3}, Index: 0}
+	const (
+		from = lnwire.MilliSatoshi(990_000_000)
+		to   = lnwire.MilliSatoshi(1_980_000_000)
+	)
+
+	run := func(maxHTLC lnwire.MilliSatoshi, capacity btcutil.Amount) (
+		[]discovery.EdgeWithInfo, map[wire.OutPoint]models.ForwardingPolicy) {
+
+		var (
+			sent     []discovery.EdgeWithInfo
+			policies map[wire.OutPoint]models.ForwardingPolicy
+		)
+		policy := models.ChannelEdgePolicy{
+			Version:                   lnwire.GossipVersion1,
+			MessageFlags:              lnwire.ChanUpdateRequiredMaxHtlc,
+			MaxHTLC:                   maxHTLC,
+			FeeBaseMSat:               1_000,
+			FeeProportionalMillionths: 250,
+			TimeLockDelta:             80,
+			SigBytes:                  []byte{1},
+		}
+		otherPolicy := policy
+		m := Manager{
+			ForAllOutgoingChannels: func(_ context.Context,
+				cb func(*models.ChannelEdgeInfo,
+					*models.ChannelEdgePolicy) error,
+				_ func()) error {
+
+				err := cb(&models.ChannelEdgeInfo{
+					ChannelPoint: chanPoint, Capacity: capacity,
+				}, &policy)
+				if err != nil {
+					return err
+				}
+
+				return cb(&models.ChannelEdgeInfo{
+					ChannelPoint: other, Capacity: capacity,
+				}, &otherPolicy)
+			},
+			PropagateChanPolicyUpdate: func(
+				e []discovery.EdgeWithInfo) error {
+
+				sent = e
+
+				return nil
+			},
+			UpdateForwardingPolicies: func(
+				p map[wire.OutPoint]models.ForwardingPolicy) {
+
+				policies = p
+			},
+		}
+		found, err := m.FollowMaxHTLC(
+			context.Background(), chanPoint,
+			[]lnwire.MilliSatoshi{1, from}, to,
+		)
+		require.NoError(t, err)
+		require.True(t, found)
+		require.Equal(t, maxHTLC, otherPolicy.MaxHTLC,
+			"another channel changed")
+
+		return sent, policies
+	}
+
+	// Limited to the earlier value: raised, fees kept, signature cleared.
+	sent, policies := run(from, 2_000_000)
+	require.Len(t, sent, 1)
+	require.Equal(t, to, sent[0].Edge.MaxHTLC)
+	require.Equal(t, lnwire.MilliSatoshi(1_000), sent[0].Edge.FeeBaseMSat)
+	require.Nil(t, sent[0].Edge.SigBytes)
+	require.Equal(t, to, policies[chanPoint].MaxHTLC)
+	require.Equal(t, uint32(80), policies[chanPoint].TimeLockDelta)
+
+	// Within the capacity.
+	sent, _ = run(from, 1_500_000)
+	require.Len(t, sent, 1)
+	require.Equal(t, lnwire.MilliSatoshi(1_500_000_000),
+		sent[0].Edge.MaxHTLC)
+
+	// Raised already: nothing more.
+	sent, policies = run(to, 2_000_000)
+	require.Empty(t, sent)
+	require.Empty(t, policies)
+
+	// Back down to the opening cap from the one raised to, with a peer
+	// that stopped applying the caps.
+	down := func() []discovery.EdgeWithInfo {
+		var sent []discovery.EdgeWithInfo
+		policy := models.ChannelEdgePolicy{
+			MessageFlags: lnwire.ChanUpdateRequiredMaxHtlc,
+			MaxHTLC:      to,
+		}
+		m := Manager{
+			ForAllOutgoingChannels: func(_ context.Context,
+				cb func(*models.ChannelEdgeInfo,
+					*models.ChannelEdgePolicy) error,
+				_ func()) error {
+
+				return cb(&models.ChannelEdgeInfo{
+					ChannelPoint: chanPoint,
+					Capacity:     2_000_000,
+				}, &policy)
+			},
+			PropagateChanPolicyUpdate: func(
+				e []discovery.EdgeWithInfo) error {
+
+				sent = e
+
+				return nil
+			},
+			UpdateForwardingPolicies: func(
+				map[wire.OutPoint]models.ForwardingPolicy) {
+			},
+		}
+		found, err := m.FollowMaxHTLC(context.Background(), chanPoint,
+			[]lnwire.MilliSatoshi{to}, from)
+		require.NoError(t, err)
+		require.True(t, found)
+
+		return sent
+	}
+	sent = down()
+	require.Len(t, sent, 1)
+	require.Equal(t, from, sent[0].Edge.MaxHTLC)
+
+	// Set otherwise by the operator: nothing.
+	sent, policies = run(500_000_000, 2_000_000)
+	require.Empty(t, sent)
+	require.Empty(t, policies)
+}
+
+// TestFollowMaxHTLCWithinCapacity checks a max_htlc that was raised and then
+// held to the channel's capacity (a raise above it, or a splice-out after the
+// raise): it still counts as the cap it came from, so it is brought back down
+// when the peer stops applying the caps.
+func TestFollowMaxHTLCWithinCapacity(t *testing.T) {
+	t.Parallel()
+
+	chanPoint := wire.OutPoint{Hash: chainhash.Hash{1}, Index: 2}
+	const (
+		opening = lnwire.MilliSatoshi(990_000_000)
+		raised  = lnwire.MilliSatoshi(1_980_000_000)
+		higher  = lnwire.MilliSatoshi(2_970_000_000)
+	)
+	follow := func(maxHTLC lnwire.MilliSatoshi, capacity btcutil.Amount,
+		from []lnwire.MilliSatoshi,
+		to lnwire.MilliSatoshi) lnwire.MilliSatoshi {
+
+		policy := models.ChannelEdgePolicy{
+			MessageFlags: lnwire.ChanUpdateRequiredMaxHtlc,
+			MaxHTLC:      maxHTLC,
+		}
+		m := Manager{
+			ForAllOutgoingChannels: func(_ context.Context,
+				cb func(*models.ChannelEdgeInfo,
+					*models.ChannelEdgePolicy) error,
+				_ func()) error {
+
+				return cb(&models.ChannelEdgeInfo{
+					ChannelPoint: chanPoint, Capacity: capacity,
+				}, &policy)
+			},
+			PropagateChanPolicyUpdate: func(
+				[]discovery.EdgeWithInfo) error {
+
+				return nil
+			},
+			UpdateForwardingPolicies: func(
+				map[wire.OutPoint]models.ForwardingPolicy) {
+			},
+		}
+		found, err := m.FollowMaxHTLC(
+			context.Background(), chanPoint, from, to,
+		)
+		require.NoError(t, err)
+		require.True(t, found)
+
+		return policy.MaxHTLC
+	}
+
+	// Raised to 1,980,000 sat, then a splice-out to 1,500,000 held it to
+	// that: withdrawn to the opening cap all the same.
+	require.Equal(t, opening, follow(1_500_000_000, 1_500_000,
+		[]lnwire.MilliSatoshi{raised}, opening))
+
+	// One held to a capacity a later splice-in grew past is left where
+	// it is: it can't be told apart from a value of the operator's, and
+	// it only advertises less than the channel carries.
+	require.Equal(t, lnwire.MilliSatoshi(1_500_000_000),
+		follow(1_500_000_000, 2_500_000,
+			[]lnwire.MilliSatoshi{opening, raised}, higher))
+
+	// A value of the operator's in between is left alone.
+	require.Equal(t, lnwire.MilliSatoshi(1_200_000_000),
+		follow(1_200_000_000, 1_500_000,
+			[]lnwire.MilliSatoshi{raised}, opening))
+}

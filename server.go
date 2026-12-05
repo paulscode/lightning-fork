@@ -4876,6 +4876,7 @@ func (s *server) peerConnected(conn net.Conn, connReq *connmgr.ConnReq,
 		PrunePersistentPeerConnection: s.prunePersistentPeerConnection,
 
 		FetchLastChanUpdate: s.fetchLastChanUpdate(),
+		SpliceCapRaised:     s.spliceCapRaised,
 
 		FundingManager: s.fundingMgr,
 
@@ -6589,4 +6590,43 @@ func requiredRemoteMaxValue(chanAmt btcutil.Amount) lnwire.MilliSatoshi {
 	// bandwidth of the channel, minus our required reserve.
 	reserve := lnwire.NewMSatFromSatoshis(chanAmt / 100)
 	return lnwire.NewMSatFromSatoshis(chanAmt) - reserve
+}
+
+// spliceCapRaised brings a channel's channel_update htlc_maximum_msat that is
+// one of the caps in from to the max in-flight value our HTLCs may now go up
+// to (bolts#20). On
+// its own goroutine: the peer calls it while loading the channel, and the
+// update goes through the gossiper.
+func (s *server) spliceCapRaised(chanPoint wire.OutPoint,
+	from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi, done func()) {
+
+	// Not once the server is stopping: its wait group may be waited on.
+	if s.Stopped() {
+		return
+	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+
+		ctx, cancel := context.WithTimeout(
+			context.Background(), time.Minute,
+		)
+		defer cancel()
+
+		found, err := s.localChanMgr.FollowMaxHTLC(
+			ctx, chanPoint, from, to,
+		)
+		switch {
+		case err != nil:
+			srvrLog.Warnf("Channel %v: unable to bring max_htlc to "+
+				"its in-flight cap: %v", chanPoint, err)
+
+		// Not in the graph under its current funding yet: tried
+		// again at the next connection.
+		case !found:
+
+		default:
+			done()
+		}
+	}()
 }

@@ -424,6 +424,18 @@ type Config struct {
 	// related to this peer in the server.
 	PrunePersistentPeerConnection func([33]byte)
 
+	// SpliceCapRaised is called at a connection at which our HTLCs on a
+	// channel may go up to a max_htlc_value_in_flight_msat raised by a
+	// splice (bolts#20), or no longer may, so a channel_update whose
+	// htlc_maximum_msat is still one of the caps in from follows to the
+	// one they may go up to now. May be nil.
+	//
+	// done is called once the channel's edge was found and dealt with,
+	// raised or left as the operator set it, so nothing is tried again
+	// for this cap.
+	SpliceCapRaised func(chanPoint wire.OutPoint,
+		from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi, done func())
+
 	// FetchLastChanUpdate fetches our latest channel update for a target
 	// channel.
 	FetchLastChanUpdate func(lnwire.ShortChannelID) (*lnwire.ChannelUpdate1,
@@ -1361,6 +1373,9 @@ func (p *Brontide) loadActiveChannels(chans []*channeldb.OpenChannel) (
 		// A spliced channel's reserves, as the peer reads them when
 		// its channel process starts with this connection.
 		lnChan.ApplySpliceReserves()
+		followCaps := p.applySpliceCaps(
+			lnChan, dbChan.CurrentFundingOutpoint(),
+		)
 
 		chanPoint := dbChan.FundingOutpoint
 
@@ -1607,6 +1622,7 @@ func (p *Brontide) loadActiveChannels(chans []*channeldb.OpenChannel) (
 			return nil, fmt.Errorf("unable to add link %v to "+
 				"switch: %v", chanPoint, err)
 		}
+		followCaps()
 
 		p.storeActiveChannel(chanID, lnChan)
 
@@ -6633,6 +6649,9 @@ func (p *Brontide) addActiveChannel(c *lnpeer.NewChannel) error {
 	// Recorded as at a connection, so a splice that locks before the next
 	// one has its change of reserves seen there.
 	lnChan.ApplySpliceReserves()
+	followCaps := p.applySpliceCaps(
+		lnChan, c.OpenChannel.CurrentFundingOutpoint(),
+	)
 
 	// Install the channel via the helper so the active-channel counter
 	// stays in lockstep: new inserts and pending-to-active promotions
@@ -6667,6 +6686,7 @@ func (p *Brontide) addActiveChannel(c *lnpeer.NewChannel) error {
 		return fmt.Errorf("can't register new channel link(%v) with "+
 			"peer", chanPoint)
 	}
+	followCaps()
 
 	// We're using the old co-op close for this channel, so we don't need
 	// to init the new RBF chan closer.
@@ -6955,4 +6975,45 @@ func (p *Brontide) ChanHasRbfCoopCloser(chanPoint wire.OutPoint) bool {
 	}
 
 	return chanCloser.IsRight()
+}
+
+// applySpliceCaps applies a channel's in-flight caps after its splices, as of
+// this connection (lnwallet.LightningChannel.ApplySpliceCaps), and returns
+// what lets a channel_update follow them (Config.SpliceCapRaised), to call
+// once the channel's link is in the switch, so the link takes the new policy:
+// up to a raised cap once our HTLCs may go up to it, or back to the opening
+// cap from one we raised it to, with a peer that stopped applying the caps.
+// Tried at each such connection until the channel's edge was found once for
+// that cap. chanPoint is the channel's current funding output, which its
+// graph edge goes by.
+func (p *Brontide) applySpliceCaps(lnChan *lnwallet.LightningChannel,
+	chanPoint wire.OutPoint) func() {
+
+	peerApplies := p.remoteFeatures != nil &&
+		p.remoteFeatures.HasFeature(lnwire.SpliceInFlightCapOptional)
+	caps := lnChan.ApplySpliceCaps(peerApplies)
+	follow := p.cfg.SpliceCapRaised
+	switch {
+	case follow == nil:
+		return func() {}
+
+	case caps.Advertise():
+		to := caps.Theirs
+		return func() {
+			follow(chanPoint, caps.AdvertiseFrom(), to, func() {
+				lnChan.RecordAdvertisedCap(to)
+			})
+		}
+
+	case caps.Withdraw():
+		return func() {
+			follow(chanPoint,
+				[]lnwire.MilliSatoshi{caps.Advertised},
+				caps.Opening, func() {
+					lnChan.RecordAdvertisedCap(0)
+				})
+		}
+	}
+
+	return func() {}
 }

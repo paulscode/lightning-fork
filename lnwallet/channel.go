@@ -884,6 +884,17 @@ type LightningChannel struct {
 	// whose lock completes at this channel_reestablish.
 	spliceFloor []reserveFloor
 
+	// spliceCapFloor is, for this connection only, a lower
+	// max_htlc_value_in_flight_msat our own HTLCs keep besides the one in
+	// LocalChanCfg (BOLT 2's sending floor for the cap): the one before a
+	// rise at this connection, or the one the peer's channel_reestablish
+	// gives when it named less than it had locked. Zero for none.
+	spliceCapFloor lnwire.MilliSatoshi
+
+	// peerAppliesCaps is set when the peer applies the in-flight caps
+	// set in splices (option_splice_inflight_cap), as of this connection.
+	peerAppliesCaps bool
+
 	// spliceRestoreErr is set when the pending splices couldn't be
 	// restored. Updating the channel without them could leave a splice
 	// that confirms without a commitment we can publish, so every update
@@ -4330,6 +4341,13 @@ func (lc *LightningChannel) validateCommitmentSanity(theirLogCounter,
 	)
 	if err != nil {
 		return err
+	}
+
+	// An add of ours keeps the cap's sending floor too (spliceCapFloor).
+	if predictOurAdd != nil {
+		if err := lc.capFloorAllows(filteredView.Updates.Local); err != nil {
+			return err
+		}
 	}
 
 	return nil

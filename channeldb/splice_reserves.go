@@ -7,6 +7,7 @@ import (
 
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/lightningnetwork/lnd/kvdb"
+	"github.com/lightningnetwork/lnd/lnwire"
 )
 
 // spliceReservesKey, in a channel's bucket, holds its SpliceReserves.
@@ -38,6 +39,20 @@ type SpliceReserves struct {
 	// leniency lasts: from then on its updates meet the current reserves,
 	// on this connection or a later one.
 	PeerCommitSeen bool
+
+	// InForceOurCap and InForceTheirCap are the
+	// max_htlc_value_in_flight_msat applied at the channel's last
+	// connection: the one the peer may offer us and the one we may offer
+	// it. Zero when not recorded yet (before this was kept), which means
+	// the opening's.
+	InForceOurCap   lnwire.MilliSatoshi
+	InForceTheirCap lnwire.MilliSatoshi
+
+	// AdvertisedTheirCap is the cap our channel_update's max_htlc was
+	// last raised to after a splice, or left as the operator set it: a
+	// max_htlc still at it (or at the opening cap) follows the next rise,
+	// and nothing is tried again until there is one. Zero for none.
+	AdvertisedTheirCap lnwire.MilliSatoshi
 
 	// Lenient holds, from a connection at which the reserves changed
 	// until the leniency it owes is over, every set of reserves in force
@@ -107,17 +122,18 @@ func (c *OpenChannel) FetchSpliceReserves() (SpliceReserves, bool, error) {
 
 // PutSpliceReserves records the channel's SpliceReserves. A channel not yet
 // saved, or one without a database (as in tests), keeps nothing.
+//
+// The in-flight cap fields (InForceOurCap, InForceTheirCap,
+// AdvertisedTheirCap) are kept as stored: they are written only through
+// UpdateSpliceReserves, and a record read before one of those writes, from
+// the reserves' own code on another connection's channel, would otherwise
+// undo it.
 func (c *OpenChannel) PutSpliceReserves(r SpliceReserves) error {
 	c.Lock()
 	defer c.Unlock()
 
 	if c.Db == nil {
 		return nil
-	}
-
-	value, err := encodeSpliceReserves(r)
-	if err != nil {
-		return err
 	}
 
 	return kvdb.Update(c.Db.backend, func(tx kvdb.RwTx) error {
@@ -132,6 +148,70 @@ func (c *OpenChannel) PutSpliceReserves(r SpliceReserves) error {
 			return nil
 
 		case err != nil:
+			return err
+		}
+
+		w := r
+		if old := chanBucket.Get(spliceReservesKey); old != nil {
+			stored, err := decodeSpliceReserves(old)
+			if err != nil {
+				return err
+			}
+			w.InForceOurCap = stored.InForceOurCap
+			w.InForceTheirCap = stored.InForceTheirCap
+			w.AdvertisedTheirCap = stored.AdvertisedTheirCap
+		}
+		value, err := encodeSpliceReserves(w)
+		if err != nil {
+			return err
+		}
+
+		return chanBucket.Put(spliceReservesKey, value)
+	}, func() {})
+}
+
+// UpdateSpliceReserves reads, changes and writes the channel's SpliceReserves
+// in one transaction, so a write from another connection's channel can't come
+// in between. update returns false to leave the record as it was. A channel
+// with no record, not yet saved, or without a database keeps nothing.
+func (c *OpenChannel) UpdateSpliceReserves(
+	update func(r *SpliceReserves) bool) error {
+
+	c.Lock()
+	defer c.Unlock()
+
+	if c.Db == nil {
+		return nil
+	}
+
+	return kvdb.Update(c.Db.backend, func(tx kvdb.RwTx) error {
+		chanBucket, err := fetchChanBucketRw(
+			tx, c.IdentityPub, &c.FundingOutpoint, c.ChainHash,
+		)
+		switch {
+		case errors.Is(err, ErrNoChanDBExists),
+			errors.Is(err, ErrNoActiveChannels),
+			errors.Is(err, ErrChannelNotFound):
+
+			return nil
+
+		case err != nil:
+			return err
+		}
+
+		value := chanBucket.Get(spliceReservesKey)
+		if value == nil {
+			return nil
+		}
+		r, err := decodeSpliceReserves(value)
+		if err != nil {
+			return err
+		}
+		if !update(&r) {
+			return nil
+		}
+		value, err = encodeSpliceReserves(r)
+		if err != nil {
 			return err
 		}
 
@@ -157,6 +237,13 @@ func encodeSpliceReserves(r SpliceReserves) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	// The caps follow, which a build before them doesn't read.
+	err = WriteElements(&b, uint64(r.InForceOurCap),
+		uint64(r.InForceTheirCap), uint64(r.AdvertisedTheirCap))
+	if err != nil {
+		return nil, err
 	}
 
 	return b.Bytes(), nil
@@ -190,6 +277,23 @@ func decodeSpliceReserves(value []byte) (SpliceReserves, error) {
 		r.Lenient = append(r.Lenient, ReservePair{
 			Local: btcutil.Amount(l), Remote: btcutil.Amount(rm),
 		})
+	}
+
+	// Caps, if recorded: a record from before them ends here.
+	if rd.Len() > 0 {
+		var ourCap, theirCap uint64
+		if err := ReadElements(rd, &ourCap, &theirCap); err != nil {
+			return r, fmt.Errorf("splice reserves: %w", err)
+		}
+		r.InForceOurCap = lnwire.MilliSatoshi(ourCap)
+		r.InForceTheirCap = lnwire.MilliSatoshi(theirCap)
+	}
+	if rd.Len() > 0 {
+		var prior uint64
+		if err := ReadElements(rd, &prior); err != nil {
+			return r, fmt.Errorf("splice reserves: %w", err)
+		}
+		r.AdvertisedTheirCap = lnwire.MilliSatoshi(prior)
 	}
 
 	return r, nil
