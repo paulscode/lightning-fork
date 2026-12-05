@@ -194,6 +194,10 @@ type testChain struct {
 	height uint32
 	outs   map[wire.OutPoint]*wire.TxOut
 
+	// coinbase marks the outputs the backend reports as created by a
+	// coinbase transaction.
+	coinbase map[wire.OutPoint]bool
+
 	// behind is set to report the node still catching up.
 	behind atomic.Bool
 
@@ -211,8 +215,10 @@ type confKey struct {
 
 func newTestChain() *testChain {
 	return &testChain{
-		height: 900_000,
-		outs:   make(map[wire.OutPoint]*wire.TxOut),
+		height:   900_000,
+		outs:     make(map[wire.OutPoint]*wire.TxOut),
+		coinbase: make(map[wire.OutPoint]bool),
+
 		confs:  make(map[confKey][]*chainntnfs.ConfirmationEvent),
 		spends: make(map[wire.OutPoint][]chan *chainntnfs.SpendDetail),
 	}
@@ -379,7 +385,7 @@ func (c *testChain) ConfirmedOutput(op wire.OutPoint) (*wire.TxOut, uint32,
 		return nil, 0, false, errors.New("unknown output")
 	}
 
-	return out, 10, false, nil
+	return out, 10, c.coinbase[op], nil
 }
 
 // testKeyRing derives fresh keys the channel's signer can sign with.
@@ -1234,6 +1240,100 @@ func TestAcceptConstructionRefused(t *testing.T) {
 		require.Contains(t, abortReason(t, h),
 			"only P2WPKH and P2TR key path inputs")
 		requireResumed(t, h)
+	})
+}
+
+// TestAcceptCoinbaseInputRefused checks a peer adding a coinbase output to
+// its splice: refused with tx_abort whether the prevtx shows it or only the
+// backend does, the peer kept connected and nothing left behind, and the
+// channel able to splice again right after.
+func TestAcceptCoinbaseInputRefused(t *testing.T) {
+	t.Parallel()
+
+	// The prevtx in tx_add_input is a coinbase, mature as the backend
+	// sees it: refused before the backend is asked.
+	t.Run("coinbase prevtx", func(t *testing.T) {
+		t.Parallel()
+
+		h := newAcceptorHarness(t)
+		key, _ := btcec.NewPrivateKey()
+		h.machine.HandleSpliceMessage(&lnwire.SpliceInit{
+			ChannelID:              h.machine.cfg.ChanID,
+			FundingContribution:    1_000_000,
+			FundingFeeRatePerKw:    2_500,
+			LockTime:               h.chain.height,
+			FundingPubKey:          key.PubKey(),
+			RequireConfirmedInputs: true,
+		})
+		next[*lnwire.SpliceAck](t, h)
+
+		cb := coinbaseCoin(5_000_000)
+		h.chain.outs[cb.OutPoint] = cb.PrevTx.TxOut[0]
+		h.chain.coinbase[cb.OutPoint] = true
+		var buf bytes.Buffer
+		require.NoError(t, cb.PrevTx.Serialize(&buf))
+		h.machine.HandleSpliceMessage(&lnwire.TxAddInput{
+			ChannelID: h.machine.cfg.ChanID, SerialID: 2,
+			PrevTx: buf.Bytes(), PrevTxVout: 0,
+			Sequence: interactivetx.MaxSequence,
+		})
+		require.Contains(t, abortReason(t, h),
+			"input spends a coinbase output")
+		requireResumed(t, h)
+		require.Empty(t, h.bob.PendingFundings())
+
+		h.peer.mu.Lock()
+		require.Nil(t, h.peer.disconnected)
+		h.peer.mu.Unlock()
+
+		// The channel splices again, with an ordinary coin.
+		s := startAliceSplice(t, h, 10_000_000, 2_500)
+		s.construct(t, h)
+		select {
+		case <-h.link.commits:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no commitment_signed from the machine")
+		}
+		require.Len(t, h.bob.PendingFundings(), 1)
+	})
+
+	// Only the backend knows the output as a coinbase's: refused by
+	// this node's policy on the peer's inputs.
+	t.Run("coinbase per the backend", func(t *testing.T) {
+		t.Parallel()
+
+		h := newAcceptorHarness(t)
+		s := startAliceSplice(t, h, 10_000_000, 2_500)
+		h.chain.coinbase[s.coin.OutPoint] = true
+
+		// Alice's messages until the machine aborts, which it must
+		// before the construction completes.
+		for {
+			require.False(t, s.session.Done(),
+				"construction completed")
+			msg, err := s.session.Next()
+			require.NoError(t, err)
+			h.machine.HandleSpliceMessage(msg)
+
+			var reply lnwire.Message
+			select {
+			case reply = <-h.peer.msgs:
+			case <-time.After(5 * time.Second):
+				t.Fatal("machine stopped answering")
+			}
+			if abort, ok := reply.(*lnwire.TxAbort); ok {
+				require.Contains(t, string(abort.Data),
+					"is a coinbase output")
+				break
+			}
+			require.NoError(t, s.session.Receive(reply))
+		}
+		requireResumed(t, h)
+		require.Empty(t, h.bob.PendingFundings())
+
+		h.peer.mu.Lock()
+		require.Nil(t, h.peer.disconnected)
+		h.peer.mu.Unlock()
 	})
 }
 
