@@ -171,6 +171,17 @@ func (b *BtcWallet) GetBlockHash(blockHeight int64) (*chainhash.Hash, error) {
 // interface.
 var _ lnwallet.WalletController = (*BtcWallet)(nil)
 
+// CanGetUtxoDetails reports whether the backend can answer GetUtxoDetails:
+// bitcoind and btcd can, neutrino can't.
+func (b *BtcWallet) CanGetUtxoDetails() bool {
+	switch b.chain.(type) {
+	case *chain.RPCClient, *chain.BitcoindClient:
+		return true
+	}
+
+	return false
+}
+
 // GetUtxoDetails returns an unspent output with its confirmations and
 // whether a coinbase transaction created it, asking the backend's gettxout.
 // A splice checks a peer's inputs with it: confirmed, unspent, not coinbase,

@@ -97,6 +97,27 @@ func baseWallet(w lnwallet.WalletController) lnwallet.WalletController {
 	return w
 }
 
+// utxoChecker is a wallet that can say whether its backend answers
+// GetUtxoDetails at all.
+type utxoChecker interface {
+	CanGetUtxoDetails() bool
+}
+
+// CanCheckOutputs implements splice.OutputChecker: a wallet without
+// GetUtxoDetails, or whose backend can't answer it (neutrino), can't check a
+// peer's coins.
+func (c *spliceChain) CanCheckOutputs() bool {
+	w := baseWallet(c.wallet)
+	if _, ok := w.(utxoDetailer); !ok {
+		return false
+	}
+	if uc, ok := w.(utxoChecker); ok {
+		return uc.CanGetUtxoDetails()
+	}
+
+	return true
+}
+
 // confirmedOutputTimeout bounds the backend's answer about a peer's coin:
 // the channel is quiescent while the peer's splice is negotiated, and a
 // stalled backend would hold it so.

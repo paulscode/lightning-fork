@@ -201,6 +201,10 @@ type testChain struct {
 	// behind is set to report the node still catching up.
 	behind atomic.Bool
 
+	// noLookup is set to report a backend that can't look up unspent
+	// outputs (a light client).
+	noLookup atomic.Bool
+
 	mu     sync.Mutex
 	confs  map[confKey][]*chainntnfs.ConfirmationEvent
 	spends map[wire.OutPoint][]chan *chainntnfs.SpendDetail
@@ -250,6 +254,12 @@ func (c *testChain) RegisterConfirmationsNtfn(txid *chainhash.Hash, _ []byte,
 
 func (c *testChain) Synced() bool {
 	return !c.behind.Load()
+}
+
+// CanCheckOutputs implements OutputChecker: false when noLookup is set, as
+// on a light client.
+func (c *testChain) CanCheckOutputs() bool {
+	return !c.noLookup.Load()
 }
 
 func (c *testChain) RegisterSpendNtfn(op *wire.OutPoint, _ []byte,
@@ -1014,6 +1024,27 @@ func TestAcceptSpliceRefused(t *testing.T) {
 		})
 		require.Contains(t, abortReason(t, h), codeLocktime)
 		requireResumed(t, h)
+	})
+
+	// A light client can't check the coins a splice-in adds: refused at
+	// splice_init, before any is sent, and it says why.
+	t.Run("splice-in on a backend without output lookup", func(t *testing.T) {
+		t.Parallel()
+
+		h := newAcceptorHarness(t)
+		h.chain.noLookup.Store(true)
+		init(h, 1_000_000, 2_500)
+		reason := abortReason(t, h)
+		require.Contains(t, reason, codePeerContribUnsupp)
+		require.Contains(t, reason, "can't check the coins")
+		require.LessOrEqual(t, len(reason), 160)
+		requireResumed(t, h)
+
+		// A splice-out puts in none of the peer's coins: accepted.
+		h2 := newAcceptorHarness(t)
+		h2.chain.noLookup.Store(true)
+		init(h2, -100_000, 2_500)
+		next[*lnwire.SpliceAck](t, h2)
 	})
 
 	t.Run("above the largest channel", func(t *testing.T) {
