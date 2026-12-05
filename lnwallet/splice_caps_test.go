@@ -89,6 +89,7 @@ func TestSpliceCapsApplied(t *testing.T) {
 	aliceCaps, _ := reconnect(alice, bob, true, true)
 	require.Equal(t, SpliceCaps{
 		Ours: capOf(500), Theirs: capOf(400), TheirsBefore: opening,
+		Opening: opening, Floor: opening, Prior: opening,
 	}, aliceCaps)
 	require.True(t, aliceCaps.Raised())
 	require.Equal(t, capOf(500),
@@ -233,5 +234,65 @@ func TestSpliceCapsSubstitution(t *testing.T) {
 		alice.ApplySpliceCaps(true)
 		alice.ApplyReestablishCaps(fn.Some(current), fn.Some(current))
 		require.Zero(t, alice.spliceCapFloor)
+	}
+}
+
+// TestSpliceCapsNeverFallWithHTLCsInFlight checks a peer that stops applying
+// the caps (a downgrade, or splicing turned off) while an HTLC of ours above
+// the opening cap is in flight: the cap in the channel's config stays where it
+// was, so every commitment carrying that HTLC still passes on both sides, and
+// only our new HTLCs keep to the opening cap.
+func TestSpliceCapsNeverFallWithHTLCsInFlight(t *testing.T) {
+	t.Parallel()
+
+	opening := capOf(10)
+	alice, bob, _ := cappedSplice(t, capOf(500), capOf(400), true)
+	reconnect(alice, bob, true, true)
+	reconnect(alice, bob, true, true)
+
+	htlc, _ := createHTLC(3, capOf(20))
+	addAndReceiveHTLC(t, alice, bob, htlc, nil)
+	require.NoError(t, ForceStateTransition(alice, bob))
+
+	// A restart, then a connection with Bob no longer applying the caps.
+	alice, err := restartChannel(alice)
+	require.NoError(t, err)
+	caps, _ := reconnect(alice, bob, false, true)
+	require.Equal(t, capOf(400),
+		alice.channelState.LocalChanCfg.MaxPendingAmount)
+	require.Equal(t, opening, caps.Theirs)
+	require.Equal(t, opening, alice.spliceCapFloor)
+	require.False(t, caps.Advertise())
+
+	// A commitment that carries the 20 BTC HTLC still goes through: Bob
+	// fails one of the HTLCs splicedPair added.
+	require.NoError(t, bob.FailHTLC(0, []byte("x"), nil, nil, nil))
+	require.NoError(t, alice.ReceiveFailHTLC(0, []byte("x")))
+	require.NoError(t, ForceStateTransition(bob, alice))
+
+	// A new HTLC of Alice's above the opening cap waits.
+	big, _ := createHTLC(4, capOf(1))
+	_, err = alice.AddHTLC(big, nil)
+	require.ErrorIs(t, err, ErrMaxPendingAmount)
+}
+
+// TestSpliceCapsAdvertise checks when the channel_update may follow a rise:
+// not on the connection it rose at, where our HTLCs keep the earlier cap, but
+// at every connection after, with the earlier caps it may still be limited to.
+func TestSpliceCapsAdvertise(t *testing.T) {
+	t.Parallel()
+
+	opening := capOf(10)
+	alice, bob, _ := cappedSplice(t, capOf(500), capOf(400), true)
+	caps, _ := reconnect(alice, bob, true, true)
+	require.True(t, caps.Raised())
+	require.False(t, caps.Advertise())
+
+	for range 2 {
+		caps, _ = reconnect(alice, bob, true, true)
+		require.True(t, caps.Advertise())
+		require.Equal(t, capOf(400), caps.Theirs)
+		require.Equal(t, opening, caps.Opening)
+		require.Equal(t, opening, caps.Prior)
 	}
 }

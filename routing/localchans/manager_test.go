@@ -630,7 +630,10 @@ func TestRaiseMaxHTLC(t *testing.T) {
 				policies = p
 			},
 		}
-		err := m.RaiseMaxHTLC(context.Background(), chanPoint, from, to)
+		err := m.RaiseMaxHTLC(
+			context.Background(), chanPoint,
+			[]lnwire.MilliSatoshi{1, from}, to,
+		)
 		require.NoError(t, err)
 		require.Equal(t, maxHTLC, otherPolicy.MaxHTLC,
 			"another channel changed")
@@ -652,6 +655,11 @@ func TestRaiseMaxHTLC(t *testing.T) {
 	require.Len(t, sent, 1)
 	require.Equal(t, lnwire.MilliSatoshi(1_500_000_000),
 		sent[0].Edge.MaxHTLC)
+
+	// Raised already: nothing more.
+	sent, policies = run(to, 2_000_000)
+	require.Empty(t, sent)
+	require.Empty(t, policies)
 
 	// Set otherwise by the operator: nothing.
 	sent, policies = run(500_000_000, 2_000_000)

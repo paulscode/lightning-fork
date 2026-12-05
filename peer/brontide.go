@@ -424,12 +424,12 @@ type Config struct {
 	// related to this peer in the server.
 	PrunePersistentPeerConnection func([33]byte)
 
-	// SpliceCapRaised is called when the max_htlc_value_in_flight_msat
-	// our HTLCs on a channel are held to rose at this connection, after a
-	// splice (bolts#20), so a channel_update whose htlc_maximum_msat was
-	// limited to the earlier one can follow. May be nil.
-	SpliceCapRaised func(chanPoint wire.OutPoint, from,
-		to lnwire.MilliSatoshi)
+	// SpliceCapRaised is called at a connection at which our HTLCs on a
+	// channel may go up to a max_htlc_value_in_flight_msat raised by a
+	// splice (bolts#20), so a channel_update whose htlc_maximum_msat is
+	// still one of the earlier caps (from) can follow to it. May be nil.
+	SpliceCapRaised func(chanPoint wire.OutPoint,
+		from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi)
 
 	// FetchLastChanUpdate fetches our latest channel update for a target
 	// channel.
@@ -6967,16 +6967,22 @@ func (p *Brontide) ChanHasRbfCoopCloser(chanPoint wire.OutPoint) bool {
 }
 
 // applySpliceCaps applies a channel's in-flight caps after its splices, as of
-// this connection (lnwallet.LightningChannel.ApplySpliceCaps), and reports a
-// rise of the one our HTLCs are held to (Config.SpliceCapRaised). chanPoint is
-// the channel's current funding output, which its graph edge goes by.
+// this connection (lnwallet.LightningChannel.ApplySpliceCaps), and, once our
+// HTLCs may go up to a raised one, lets a channel_update limited to an earlier
+// one follow (Config.SpliceCapRaised), at every such connection until it has:
+// a no-op then. chanPoint is the channel's current funding output, which its
+// graph edge goes by.
 func (p *Brontide) applySpliceCaps(lnChan *lnwallet.LightningChannel,
 	chanPoint wire.OutPoint) {
 
 	peerApplies := p.remoteFeatures != nil &&
 		p.remoteFeatures.HasFeature(lnwire.SpliceInFlightCapOptional)
 	caps := lnChan.ApplySpliceCaps(peerApplies)
-	if caps.Raised() && p.cfg.SpliceCapRaised != nil {
-		p.cfg.SpliceCapRaised(chanPoint, caps.TheirsBefore, caps.Theirs)
+	if caps.Advertise() && p.cfg.SpliceCapRaised != nil {
+		from := []lnwire.MilliSatoshi{caps.Opening}
+		if caps.Prior != 0 {
+			from = append(from, caps.Prior)
+		}
+		p.cfg.SpliceCapRaised(chanPoint, from, caps.Theirs)
 	}
 }

@@ -570,10 +570,14 @@ the splice locks, with the new reserves. It never goes down.
   values itself (feature `splice-inflight-cap`, bits 516/517). Earlier
   Lightning Fork releases recorded the values but kept holding the peer to
   the opening's, so with them this node keeps to the opening's too.
-- When its own limit rises, a `channel_update` whose `max_htlc` was the
-  earlier limit is sent again with the new one. A `max_htlc` you set to
-  something else stays as you set it, and `lncli updatechanpolicy` can now
-  set it up to the new limit.
+- On the connection the limit rises at, this node's own new HTLCs keep the
+  earlier one; from the next, they go up to the new one, and a
+  `channel_update` whose `max_htlc` was an earlier limit is sent again with
+  the new one. A `max_htlc` you set to something else stays as you set it,
+  and `lncli updatechanpolicy` can now set it up to the new limit.
+- If the peer stops applying the values (it goes back to an earlier
+  release, or turns splicing off), this node's new HTLCs keep to the
+  opening's limit again, while the ones already in flight stay valid.
 
 A channel spliced before this release counts its earlier splices too, once
 both nodes run a release that applies the values.

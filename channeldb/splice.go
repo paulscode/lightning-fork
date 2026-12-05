@@ -218,6 +218,30 @@ func (c *OpenChannel) SetChanReserves(local, remote btcutil.Amount) {
 	c.RemoteChanCfg.ChanReserve = remote
 }
 
+// MaxPendingAmounts returns the max_htlc_value_in_flight_msat our HTLCs are
+// held to (the peer's) and the one the peer's are (ours), as applied in memory.
+func (c *OpenChannel) MaxPendingAmounts() (lnwire.MilliSatoshi,
+	lnwire.MilliSatoshi) {
+
+	c.RLock()
+	defer c.RUnlock()
+
+	return c.LocalChanCfg.MaxPendingAmount, c.RemoteChanCfg.MaxPendingAmount
+}
+
+// SetMaxPendingAmounts sets the max_htlc_value_in_flight_msat our HTLCs are
+// held to and the one the peer's are, in memory: a spliced channel's, as
+// raised by its splices.
+func (c *OpenChannel) SetMaxPendingAmounts(local,
+	remote lnwire.MilliSatoshi) {
+
+	c.Lock()
+	defer c.Unlock()
+
+	c.LocalChanCfg.MaxPendingAmount = local
+	c.RemoteChanCfg.MaxPendingAmount = remote
+}
+
 // applySpliceLock sets a splice lock's fields on a channel.
 func applySpliceLock(c *OpenChannel, l SpliceLock) {
 	c.spliceFunding = fn.Some(l.Funding)

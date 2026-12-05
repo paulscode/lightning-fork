@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -488,25 +489,31 @@ func (r *Manager) getHtlcAmtLimits(ch *channeldb.OpenChannel) (
 	// After a splice the max in-flight value our HTLCs are held to can be
 	// higher than the opening's (bolts#20): the one applied at the
 	// channel's last connection is recorded with its reserves.
+	// It's the one recorded as applied at the last connection, whatever
+	// the config says: that can hold a higher one our HTLCs no longer go
+	// up to, with a peer that stopped applying the caps.
 	rec, found, err := ch.FetchSpliceReserves()
-	if err != nil {
-		return 0, 0, err
-	}
-	if found {
-		maxAmt = max(maxAmt, rec.InForceTheirCap)
+	switch {
+	case err != nil:
+		log.Warnf("Channel %v: unable to read its in-flight cap, using "+
+			"the channel's: %v", ch.FundingOutpoint, err)
+
+	case found && rec.InForceTheirCap != 0:
+		maxAmt = rec.InForceTheirCap
 	}
 
 	return ch.LocalChanCfg.MinHTLC, maxAmt, nil
 }
 
 // RaiseMaxHTLC raises the htlc_maximum_msat of our channel_update for a
-// channel from `from` to `to`, after a splice raised the max in-flight value
-// our HTLCs are held to from one to the other (bolts#20). Only a policy whose
-// htlc_maximum_msat is `from`, limited to the earlier value as at opening, is
-// changed: one the operator set otherwise is theirs to keep. The new value
-// never exceeds the channel's capacity.
+// channel to `to`, after a splice raised the max in-flight value our HTLCs may
+// go up to (bolts#20). Only a policy whose htlc_maximum_msat is one of the
+// earlier caps in `from` (the opening's, as funding sets it, or one an earlier
+// splice raised it to) is changed: one the operator set otherwise is theirs to
+// keep. The new value never exceeds the channel's capacity. A policy already
+// raised is left as it is.
 func (r *Manager) RaiseMaxHTLC(ctx context.Context, chanPoint wire.OutPoint,
-	from, to lnwire.MilliSatoshi) error {
+	from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi) error {
 
 	r.policyUpdateLock.Lock()
 	defer r.policyUpdateLock.Unlock()
@@ -519,7 +526,8 @@ func (r *Manager) RaiseMaxHTLC(ctx context.Context, chanPoint wire.OutPoint,
 		edge *models.ChannelEdgePolicy) error {
 
 		if info.ChannelPoint != chanPoint || edge == nil ||
-			!edge.MessageFlags.HasMaxHtlc() || edge.MaxHTLC != from {
+			!edge.MessageFlags.HasMaxHtlc() ||
+			!slices.Contains(from, edge.MaxHTLC) {
 
 			return nil
 		}
@@ -572,8 +580,8 @@ func (r *Manager) RaiseMaxHTLC(ctx context.Context, chanPoint wire.OutPoint,
 	}
 	r.UpdateForwardingPolicies(policiesToUpdate)
 
-	log.Infof("Channel %v: max_htlc raised from %v to %v after a splice "+
-		"raised the max in-flight value", chanPoint, from,
+	log.Infof("Channel %v: max_htlc raised to %v after a splice raised "+
+		"the max in-flight value", chanPoint,
 		edgesToUpdate[0].Edge.MaxHTLC)
 
 	return nil

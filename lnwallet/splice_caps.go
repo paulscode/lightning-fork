@@ -9,38 +9,54 @@ import (
 	"github.com/lightningnetwork/lnd/lnwire"
 )
 
-// SpliceCaps is what ApplySpliceCaps applied: the max_htlc_value_in_flight_msat
-// the peer may offer us (Ours) and the one we may offer the peer (Theirs), and
-// the one we offered under at the channel's last connection (TheirsBefore).
+// SpliceCaps is what ApplySpliceCaps applied, in max_htlc_value_in_flight_msat:
+// the cap the peer's HTLCs are held to (Ours), the one our new HTLCs may go up
+// to with this peer (Theirs), the latter as of the channel's last connection
+// (TheirsBefore) and at its opening (Opening), the one our new HTLCs keep on
+// this connection if lower (Floor, zero for none), and the cap a channel_update
+// may still be limited to from before its last rise (Prior).
 type SpliceCaps struct {
 	Ours         lnwire.MilliSatoshi
 	Theirs       lnwire.MilliSatoshi
 	TheirsBefore lnwire.MilliSatoshi
+	Opening      lnwire.MilliSatoshi
+	Floor        lnwire.MilliSatoshi
+	Prior        lnwire.MilliSatoshi
 }
 
-// Raised says the cap our own HTLCs are held to rose at this connection.
+// Raised says the cap our new HTLCs may go up to rose at this connection.
 func (c SpliceCaps) Raised() bool {
 	return c.TheirsBefore != 0 && c.Theirs > c.TheirsBefore
+}
+
+// Advertise says a channel_update limited to an earlier cap (Opening or
+// Prior) should rise to Theirs now: it is above the opening's and nothing
+// holds our HTLCs below it on this connection.
+func (c SpliceCaps) Advertise() bool {
+	return c.Floor == 0 && c.Theirs > c.Opening
 }
 
 // ApplySpliceCaps sets a spliced channel's max_htlc_value_in_flight_msat, each
 // side's, to those that apply with its current funding transaction as the
 // reserve transaction (bolts#20): the greatest of the value each node set at
 // opening and those it set in the splices that funding transaction is or
-// spends. Called at each connection, after ApplySpliceReserves, like the
-// reserves it takes effect at the channel_reestablish exchange; this node
-// applies it as the channel loads.
+// spends. Called at each connection, after ApplySpliceReserves; like the
+// reserves it takes effect at the channel_reestablish exchange, which this
+// node applies as the channel loads.
+//
+// The caps in the channel's config never fall: every commitment is checked
+// against them, HTLCs included that were offered under a higher one and are
+// still in flight. What a cap that would fall limits instead is our new HTLCs
+// (spliceCapFloor), checked only as we add one.
 //
 // The cap the peer may offer us rises with our records alone: accepting more
-// is ours to decide. The one our own HTLCs are held to rises only when the
-// peer applies the caps too (peerApplies, its option_splice_inflight_cap): a
-// peer that only records them, as earlier Lightning Fork releases do, still
-// holds us to the opening's cap, and an HTLC above it would be refused there.
-//
-// When the cap our HTLCs are held to rose at this connection, the one before
-// stays our sending floor for it (spliceCapFloor): a peer that sets the caps
-// as its channel loads and completed the lock from our channel_reestablish
-// switches one connection later.
+// is ours to decide. Our new HTLCs go up to the peer's only when the peer
+// applies the caps too (peerApplies, its option_splice_inflight_cap): a peer
+// that only records them, as earlier Lightning Fork releases do, still holds
+// us to the opening's, and an HTLC above it would be refused there. When that
+// cap rose at this connection, our new HTLCs keep the one before for it: a
+// peer that sets the caps as its channel loads and completed the lock from our
+// channel_reestablish switches one connection later.
 func (lc *LightningChannel) ApplySpliceCaps(peerApplies bool) SpliceCaps {
 	lc.Lock()
 	defer lc.Unlock()
@@ -72,36 +88,55 @@ func (lc *LightningChannel) ApplySpliceCaps(peerApplies bool) SpliceCaps {
 		theirs = opening.OpeningTheirs
 	}
 
-	state.RemoteChanCfg.MaxPendingAmount = ours
-	state.LocalChanCfg.MaxPendingAmount = theirs
+	// The config's caps never fall.
+	curTheirs, curOurs := state.MaxPendingAmounts()
+	cfgTheirs, cfgOurs := max(theirs, curTheirs), max(ours, curOurs)
+	state.SetMaxPendingAmounts(cfgTheirs, cfgOurs)
 
 	rec, found, err := state.FetchSpliceReserves()
 	if err != nil {
 		lc.log.Errorf("unable to read splice reserves: %v", err)
-
-		return SpliceCaps{Ours: ours, Theirs: theirs}
 	}
 
-	// Before any were recorded, the caps applied were the opening's: no
-	// earlier release changed them.
+	// Before any were recorded, our HTLCs went up to the opening's: no
+	// earlier release changed it.
 	before := rec.InForceTheirCap
 	if before == 0 {
 		before = opening.OpeningTheirs
 	}
-	caps := SpliceCaps{Ours: ours, Theirs: theirs, TheirsBefore: before}
-	if caps.Raised() {
-		lc.spliceCapFloor = before
-		lc.log.Infof("splice in-flight caps now %v from the peer, %v "+
-			"to it (was %v): our HTLCs keep the earlier one on "+
-			"this connection", ours, theirs, before)
+	caps := SpliceCaps{
+		Ours: cfgOurs, Theirs: theirs, TheirsBefore: before,
+		Opening: opening.OpeningTheirs, Prior: rec.PriorTheirCap,
 	}
 
-	if !found || (rec.InForceOurCap == ours &&
-		rec.InForceTheirCap == theirs) {
+	// Our new HTLCs: at most the peer's cap for them, which the config
+	// may be above, and on the connection it rose at, the one before.
+	if theirs < cfgTheirs {
+		caps.Floor = theirs
+	}
+	if caps.Raised() {
+		caps.Floor = before
+		lc.log.Infof("splice in-flight caps now %v from the peer, %v "+
+			"to it (was %v): our HTLCs keep the earlier one on "+
+			"this connection", cfgOurs, theirs, before)
+	}
+	lc.spliceCapFloor = caps.Floor
+
+	if err != nil || !found {
+		return caps
+	}
+	prior := rec.PriorTheirCap
+	if caps.Raised() {
+		prior = before
+	}
+	if rec.InForceOurCap == cfgOurs && rec.InForceTheirCap == theirs &&
+		rec.PriorTheirCap == prior {
 
 		return caps
 	}
-	rec.InForceOurCap, rec.InForceTheirCap = ours, theirs
+	rec.InForceOurCap, rec.InForceTheirCap = cfgOurs, theirs
+	rec.PriorTheirCap = prior
+	caps.Prior = prior
 	if err := state.PutSpliceReserves(rec); err != nil {
 		lc.log.Errorf("unable to record splice in-flight caps: %v",
 			err)
@@ -154,9 +189,9 @@ func (lc *LightningChannel) ApplyReestablishCaps(ours,
 				continue
 			}
 			o, _, ok := capsFor(p.OutPoint)
-			cur := state.RemoteChanCfg.MaxPendingAmount
+			local, cur := state.MaxPendingAmounts()
 			if ok && o > cur {
-				state.RemoteChanCfg.MaxPendingAmount = o
+				state.SetMaxPendingAmounts(local, o)
 				lc.log.Infof("splice in-flight caps: the lock of "+
 					"%v completes at this channel_reestablish; "+
 					"the peer may offer %v from now (was %v)",
@@ -209,7 +244,7 @@ func (lc *LightningChannel) ApplyReestablishCaps(ours,
 	if !ok {
 		return
 	}
-	cur := state.LocalChanCfg.MaxPendingAmount
+	cur, _ := state.MaxPendingAmounts()
 	if lc.spliceCapFloor != 0 {
 		cur = min(cur, lc.spliceCapFloor)
 	}

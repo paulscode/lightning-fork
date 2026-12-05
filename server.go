@@ -6596,8 +6596,8 @@ func requiredRemoteMaxValue(chanAmt btcutil.Amount) lnwire.MilliSatoshi {
 // limited to the max in-flight value a splice has now raised (bolts#20). On
 // its own goroutine: the peer calls it while loading the channel, and the
 // update goes through the gossiper.
-func (s *server) spliceCapRaised(chanPoint wire.OutPoint, from,
-	to lnwire.MilliSatoshi) {
+func (s *server) spliceCapRaised(chanPoint wire.OutPoint,
+	from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi) {
 
 	s.wg.Add(1)
 	go func() {
