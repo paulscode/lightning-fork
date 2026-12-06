@@ -555,6 +555,14 @@ func (r *Manager) FollowMaxHTLC(ctx context.Context, chanPoint wire.OutPoint,
 		if newMax == edge.MaxHTLC {
 			return nil
 		}
+
+		// Below the operator's min_htlc (a withdrawal under one set
+		// above the opening cap) the update would be refused; leave
+		// the channel_update as it is, which our HTLCs' limit holds
+		// to all the same.
+		if newMax < edge.MinHTLC {
+			return nil
+		}
 		edge.MaxHTLC = newMax
 		edge.SigBytes = nil
 

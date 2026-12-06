@@ -895,6 +895,12 @@ type LightningChannel struct {
 	// set in splices (option_splice_inflight_cap), as of this connection.
 	peerAppliesCaps bool
 
+	// capsAtLoad holds the caps ApplySpliceCaps applied as the channel
+	// loaded, for ApplyReestablishCaps to record once the
+	// channel_reestablish exchange has happened. Unset for a channel with
+	// no splice record.
+	capsAtLoad fn.Option[appliedCaps]
+
 	// spliceRestoreErr is set when the pending splices couldn't be
 	// restored. Updating the channel without them could leave a splice
 	// that confirms without a commitment we can publish, so every update
