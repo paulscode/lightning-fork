@@ -734,6 +734,97 @@ func TestReplyPathForSend(t *testing.T) {
 	))
 }
 
+// TestReplyPathThroughOurOwnHop is lightning-fork#32: a private issuer whose
+// only channel is with the payer mints an offer whose path starts at the
+// payer. The payer processes its own hop and hands the request straight to
+// the issuer, so the reply path starts at the payer, not at another peer
+// of the payer's that the issuer can't reach.
+func TestReplyPathThroughOurOwnHop(t *testing.T) {
+	t.Parallel()
+
+	nw := newNetwork(t)
+	payer, hub, issuer := nw.newNode(), nw.newNode(), nw.newNode()
+	nw.peer(payer, hub, true)
+	nw.peer(payer, issuer, true)
+	s, _ := nw.messenger(payer)
+	is, _ := nw.messenger(issuer)
+	ctx := context.Background()
+
+	paths, err := is.BuildOfferPaths(ctx, [32]byte{1})
+	require.NoError(t, err)
+	require.Len(t, paths, 1)
+	require.Len(t, paths[0].Hops, 2)
+
+	err = s.Send(ctx, Destination{Path: &paths[0]},
+		payload(TypeInvoiceRequest, []byte{1}), nil,
+		ReplyPathID([]byte{7}))
+	require.NoError(t, err)
+	d := nw.route()
+	require.Equal(t, issuer.id(), d.at)
+	intro, ok := d.payload.ReplyPath.IntroductionNode.(lnwire.PubkeyIntro)
+	require.True(t, ok)
+	require.True(t, payer.pub().IsEqual(intro.Pubkey),
+		"the reply path starts at the payer, not at %x", hub.id())
+	require.Len(t, d.payload.ReplyPath.Hops, 1)
+
+	// The issuer, connected only to the payer, can reply.
+	err = is.Send(ctx, Destination{Path: d.payload.ReplyPath},
+		payload(TypeInvoice, []byte{2}), nil)
+	require.NoError(t, err)
+	d = nw.route()
+	require.Equal(t, payer.id(), d.at)
+	require.Equal(t, []byte{7}, d.pathID(t, payer))
+}
+
+// TestReplyPathThroughFirstHop checks that a relayed send's reply path
+// starts at the peer the message leaves through, which the recipient's side
+// is known to reach, rather than at whichever channel peer comes first.
+func TestReplyPathThroughFirstHop(t *testing.T) {
+	t.Parallel()
+
+	nw := newNetwork(t)
+	sender, other, relay, far := nw.newNode(), nw.newNode(), nw.newNode(),
+		nw.newNode()
+	nw.peer(sender, other, true)
+	nw.peer(sender, relay, true)
+	nw.peer(relay, far, true)
+	s, _ := nw.messenger(sender)
+	f, _ := nw.messenger(far)
+	ctx := context.Background()
+
+	err := s.Send(ctx, Destination{NodeID: far.pub()},
+		payload(TypeInvoiceRequest, []byte{1}), nil,
+		ReplyPathID([]byte{8}))
+	require.NoError(t, err)
+	d := nw.route()
+	require.Equal(t, far.id(), d.at)
+	intro, ok := d.payload.ReplyPath.IntroductionNode.(lnwire.PubkeyIntro)
+	require.True(t, ok)
+	require.True(t, relay.pub().IsEqual(intro.Pubkey),
+		"the reply path starts at the peer the request left through")
+	require.Len(t, d.payload.ReplyPath.Hops, 2)
+
+	err = f.Send(ctx, Destination{Path: d.payload.ReplyPath},
+		payload(TypeInvoice, []byte{2}), nil)
+	require.NoError(t, err)
+	d = nw.route()
+	require.Equal(t, sender.id(), d.at)
+	require.Equal(t, []byte{8}, d.pathID(t, sender))
+
+	// A blinded path whose introduction node is that peer: the same.
+	path, err := f.BuildReplyPath(ctx, []byte{9})
+	require.NoError(t, err)
+	err = s.Send(ctx, Destination{Path: path},
+		payload(TypeInvoiceRequest, []byte{3}), nil,
+		ReplyPathID([]byte{10}))
+	require.NoError(t, err)
+	d = nw.route()
+	require.Equal(t, far.id(), d.at)
+	intro, ok = d.payload.ReplyPath.IntroductionNode.(lnwire.PubkeyIntro)
+	require.True(t, ok)
+	require.True(t, relay.pub().IsEqual(intro.Pubkey))
+}
+
 // TestRouteThroughConnectedPeer takes a longer route through a connected
 // peer when the shortest route's first hop is not connected.
 func TestRouteThroughConnectedPeer(t *testing.T) {
