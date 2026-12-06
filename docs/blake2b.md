@@ -581,7 +581,12 @@ next splice to the usual one for the new size.
 - If the peer stops applying the values (it goes back to an earlier
   release, or turns splicing off), this node's new HTLCs keep to the
   opening's limit again, while the ones already in flight stay valid, and
-  a `max_htlc` it raised goes back to the opening's.
+  a `max_htlc` it raised goes back to the opening's (unless you set
+  `min_htlc` above that, when it stays as it is).
+- `lncli listchannels` shows, under `local_constraints`, the limit this
+  node's own new HTLCs keep to on the current connection, and the reserves
+  in force there, which a splice can change before the next commitment
+  stores them.
 - Going back to an earlier release keeps the higher limits already applied
   for the peer's HTLCs and this node's.
 
