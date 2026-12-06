@@ -66,7 +66,8 @@ jobs:
             ./offers/... ./offerpay/... ./offerserve/... ./chanbackup/... \
             ./routing/... ./peer/... ./sweep/... ./contractcourt/... \
             ./invoices/... ./chanacceptor/... ./lncfg/... \
-            ./shachain/... ./payments/... ./onionmessage/... ./autopilot/...
+            ./shachain/... ./payments/... ./onionmessage/... ./onionmsg/... \
+            ./autopilot/...
       - name: Race detector (chain watcher and chain identity check)
         # Upstream's unit-race job is switched off here (see the top). These
         # packages hold the fork's own concurrent code: the chain watcher
