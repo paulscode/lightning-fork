@@ -2629,12 +2629,6 @@ func (l *channelLink) ChanID() lnwire.ChannelID {
 	return lnwire.NewChanIDFromOutPoint(l.channel.ChannelPoint())
 }
 
-// Bandwidth returns the total amount that can flow through the channel link at
-// this given instance. The value returned is expressed in millisatoshi and can
-// be used by callers when making forwarding decisions to determine if a link
-// can accept an HTLC.
-//
-// NOTE: Part of the ChannelLink interface.
 // LimitsInForce returns the channel's reserves and the most our HTLCs may have
 // in flight, as in force on this connection (see the channel's).
 func (l *channelLink) LimitsInForce() (btcutil.Amount, btcutil.Amount,
@@ -2643,6 +2637,12 @@ func (l *channelLink) LimitsInForce() (btcutil.Amount, btcutil.Amount,
 	return l.channel.LimitsInForce()
 }
 
+// Bandwidth returns the total amount that can flow through the channel link at
+// this given instance. The value returned is expressed in millisatoshi and can
+// be used by callers when making forwarding decisions to determine if a link
+// can accept an HTLC.
+//
+// NOTE: Part of the ChannelLink interface.
 func (l *channelLink) Bandwidth() lnwire.MilliSatoshi {
 	// Get the balance available on the channel for new HTLCs. This takes
 	// the channel reserve into account so HTLCs up to this value won't

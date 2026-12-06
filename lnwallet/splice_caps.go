@@ -229,12 +229,12 @@ func (lc *LightningChannel) recordCapsInForce(c appliedCaps) {
 // HTLCs keep that one on this connection.
 //
 // Then it records the caps in force from this exchange: those applied as the
-// channel loaded, and a completing lock's for our HTLCs when the peer applies
-// the caps. A peer switching at the exchange holds us to that splice's cap
-// from now on, and one that sets the caps as its channel loads does from its
-// next connection, so the next connection needs no floor for it. Nothing is
-// recorded when the peer named less than it locked: the next connection
-// keeps a floor until an exchange shows the peer has the lock.
+// channel loaded, with a completing lock's for the HTLCs the peer offers. For
+// ours, the one applied as the channel loaded: nothing shows the peer
+// received our channel_reestablish, and one that sets the caps as its channel
+// loads and completes the lock from it switches only at its next load, so the
+// next connection keeps the floor for that splice's cap. Nothing is recorded
+// when the peer named less than it locked.
 func (lc *LightningChannel) ApplyReestablishCaps(ours,
 	theirs fn.Option[chainhash.Hash]) {
 
@@ -276,14 +276,10 @@ func (lc *LightningChannel) ApplyReestablishCaps(ours,
 			if p.txid() != txid {
 				continue
 			}
-			o, t, ok := capsFor(p.OutPoint)
+			o, _, ok := capsFor(p.OutPoint)
 			loaded = fn.MapOption(func(c appliedCaps) appliedCaps {
-				if !ok {
-					return c
-				}
-				c.ours = max(c.ours, o)
-				if lc.peerAppliesCaps {
-					c.theirs = max(c.theirs, t)
+				if ok {
+					c.ours = max(c.ours, o)
 				}
 
 				return c
@@ -385,7 +381,8 @@ func (lc *LightningChannel) capFloorAllows(
 }
 
 // LimitsInForce returns, for this connection, the channel reserves in force,
-// ours and the peer's, and the most our HTLCs may have in flight: the cap in
+// ours (the highest our own updates keep to) and the peer's, and the most our
+// HTLCs may have in flight: the cap in
 // the channel's config, or the sending floor below it. A splice can change
 // the reserves as the channel loads and at the channel_reestablish exchange,
 // while the stored channel only takes them at the next commitment, and the
@@ -403,5 +400,13 @@ func (lc *LightningChannel) LimitsInForce() (btcutil.Amount, btcutil.Amount,
 		sendCap = lc.spliceCapFloor
 	}
 
-	return local.ChanReserve, remote.ChanReserve, sendCap
+	// Our own updates also keep the floor's reserves on this connection
+	// (a change at it, a lock completing at the exchange): what we can
+	// spend is the balance above the highest of them.
+	ourReserve := local.ChanReserve
+	for _, f := range lc.spliceFloor {
+		ourReserve = max(ourReserve, f.local)
+	}
+
+	return ourReserve, remote.ChanReserve, sendCap
 }

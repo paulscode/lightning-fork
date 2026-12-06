@@ -423,44 +423,40 @@ func TestSpliceCapsDropBeforeExchange(t *testing.T) {
 	require.Zero(t, alice.spliceCapFloor)
 }
 
-// TestSpliceCapsLockAtExchangeNextConnection checks that a lock completing
-// at the channel_reestablish exchange records its cap for our HTLCs when the
-// peer applies the caps, so they go up to it from the next connection, with
-// no floor there; with a peer that doesn't, they keep the opening's.
+// TestSpliceCapsLockAtExchangeNextConnection checks a lock completing at the
+// channel_reestablish exchange: the cap the peer may offer us is recorded,
+// but ours keeps the floor on the next connection, since the peer may not
+// have received our channel_reestablish and may complete the lock only as
+// its channel loads then; from the one after, our HTLCs go up to it.
 func TestSpliceCapsLockAtExchangeNextConnection(t *testing.T) {
 	t.Parallel()
 
 	opening := capOf(10)
-	for _, applies := range []bool{true, false} {
-		alice, bob, txid := cappedSplice(t, capOf(500), capOf(400),
-			false)
+	alice, bob, txid := cappedSplice(t, capOf(500), capOf(400), false)
 
-		// The lock completes as the two reconnect.
-		load(alice, bob, applies, true)
-		alice.ApplyReestablishCaps(fn.Some(txid), fn.Some(txid))
-		scid := lnwire.ShortChannelID{BlockHeight: 900_100, TxIndex: 4}
-		require.NoError(t, alice.LockPendingFunding(txid, scid))
-		require.NoError(t, bob.LockPendingFunding(txid, scid))
+	// The lock completes as the two reconnect.
+	load(alice, bob, true, true)
+	alice.ApplyReestablishCaps(fn.Some(txid), fn.Some(txid))
+	scid := lnwire.ShortChannelID{BlockHeight: 900_100, TxIndex: 4}
+	require.NoError(t, alice.LockPendingFunding(txid, scid))
+	require.NoError(t, bob.LockPendingFunding(txid, scid))
 
-		rec, found, err := alice.channelState.FetchSpliceReserves()
-		require.NoError(t, err)
-		require.True(t, found)
-		require.Equal(t, capOf(500), rec.InForceOurCap)
+	rec, found, err := alice.channelState.FetchSpliceReserves()
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, capOf(500), rec.InForceOurCap)
+	require.Equal(t, opening, rec.InForceTheirCap)
 
-		aliceCaps, _ := reconnect(alice, bob, applies, true)
-		require.False(t, aliceCaps.Raised())
-		require.Zero(t, alice.spliceCapFloor)
-		if !applies {
-			require.Equal(t, opening, rec.InForceTheirCap)
-			require.Equal(t, opening, aliceCaps.Theirs)
-			continue
-		}
-		require.Equal(t, capOf(400), rec.InForceTheirCap)
+	aliceCaps, _ := reconnect(alice, bob, true, true)
+	require.True(t, aliceCaps.Raised())
+	require.Equal(t, opening, alice.spliceCapFloor)
 
-		htlc, _ := createHTLC(3, capOf(20))
-		addAndReceiveHTLC(t, alice, bob, htlc, nil)
-		require.NoError(t, ForceStateTransition(alice, bob))
-	}
+	aliceCaps, _ = reconnect(alice, bob, true, true)
+	require.False(t, aliceCaps.Raised())
+	require.Zero(t, alice.spliceCapFloor)
+	htlc, _ := createHTLC(3, capOf(20))
+	addAndReceiveHTLC(t, alice, bob, htlc, nil)
+	require.NoError(t, ForceStateTransition(alice, bob))
 }
 
 // TestSpliceLimitsInForce checks what listchannels reports for a connection:

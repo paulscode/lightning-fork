@@ -574,7 +574,8 @@ next splice to the usual one for the new size.
   Lightning Fork releases recorded the values but kept holding the peer to
   the opening's, so with them this node keeps to the opening's too.
 - On the connection the limit rises at, this node's own new HTLCs keep the
-  earlier one; from the next, they go up to the new one, and a
+  earlier one; from the next, they go up to the new one (from the one
+  after, when the splice locks as the two reconnect), and a
   `channel_update` whose `max_htlc` was the earlier limit is sent again with
   the new one. A `max_htlc` you set to something else stays as you set it,
   and `lncli updatechanpolicy` can now set it up to the new limit.

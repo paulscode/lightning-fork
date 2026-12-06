@@ -797,7 +797,7 @@ func TestFollowMaxHTLCWithinCapacity(t *testing.T) {
 	found, err := m.FollowMaxHTLC(context.Background(), chanPoint,
 		[]lnwire.MilliSatoshi{raised}, opening)
 	require.NoError(t, err)
-	require.True(t, found, "found, so the withdrawal counts as done")
+	require.False(t, found, "not found, so it is tried again later")
 
 	// A value of the operator's in between is left alone.
 	require.Equal(t, lnwire.MilliSatoshi(1_200_000_000),
