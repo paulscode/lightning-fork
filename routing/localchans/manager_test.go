@@ -770,6 +770,35 @@ func TestFollowMaxHTLCWithinCapacity(t *testing.T) {
 		follow(1_500_000_000, 2_500_000,
 			[]lnwire.MilliSatoshi{opening, raised}, higher))
 
+	// A withdrawal below the operator's min_htlc leaves the update as it
+	// is rather than send one with min_htlc above max_htlc.
+	m := Manager{
+		ForAllOutgoingChannels: func(_ context.Context,
+			cb func(*models.ChannelEdgeInfo,
+				*models.ChannelEdgePolicy) error,
+			_ func()) error {
+
+			return cb(&models.ChannelEdgeInfo{
+				ChannelPoint: chanPoint, Capacity: 2_000_000,
+			}, &models.ChannelEdgePolicy{
+				MessageFlags: lnwire.ChanUpdateRequiredMaxHtlc,
+				MaxHTLC:      raised,
+				MinHTLC:      opening + 1,
+			})
+		},
+		PropagateChanPolicyUpdate: func(
+			[]discovery.EdgeWithInfo) error {
+
+			t.Fatal("an update with min_htlc above max_htlc")
+
+			return nil
+		},
+	}
+	found, err := m.FollowMaxHTLC(context.Background(), chanPoint,
+		[]lnwire.MilliSatoshi{raised}, opening)
+	require.NoError(t, err)
+	require.False(t, found, "not found, so it is tried again later")
+
 	// A value of the operator's in between is left alone.
 	require.Equal(t, lnwire.MilliSatoshi(1_200_000_000),
 		follow(1_200_000_000, 1_500_000,

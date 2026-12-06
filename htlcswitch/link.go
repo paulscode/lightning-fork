@@ -2629,6 +2629,14 @@ func (l *channelLink) ChanID() lnwire.ChannelID {
 	return lnwire.NewChanIDFromOutPoint(l.channel.ChannelPoint())
 }
 
+// LimitsInForce returns the channel's reserves and the most our HTLCs may have
+// in flight, as in force on this connection (see the channel's).
+func (l *channelLink) LimitsInForce() (btcutil.Amount, btcutil.Amount,
+	lnwire.MilliSatoshi) {
+
+	return l.channel.LimitsInForce()
+}
+
 // Bandwidth returns the total amount that can flow through the channel link at
 // this given instance. The value returned is expressed in millisatoshi and can
 // be used by callers when making forwarding decisions to determine if a link

@@ -531,7 +531,6 @@ func (r *Manager) FollowMaxHTLC(ctx context.Context, chanPoint wire.OutPoint,
 		if info.ChannelPoint != chanPoint || edge == nil {
 			return nil
 		}
-		found = true
 
 		// Each cap in from as max_htlc can hold it: within the
 		// channel's capacity, to which a splice-out also lowers it.
@@ -548,10 +547,22 @@ func (r *Manager) FollowMaxHTLC(ctx context.Context, chanPoint wire.OutPoint,
 
 			return edge.MaxHTLC == f || edge.MaxHTLC == within(f)
 		})
+		newMax := within(to)
+
+		// Below the operator's min_htlc (a withdrawal under one set
+		// above the opening cap) the update would be refused: left as
+		// it is and not found, so it is tried again at the next
+		// connection, once the operator may have lowered min_htlc. Our
+		// HTLCs keep to their limit all the same.
+		if ours && edge.MessageFlags.HasMaxHtlc() &&
+			newMax != edge.MaxHTLC && newMax < edge.MinHTLC {
+
+			return nil
+		}
+		found = true
 		if !edge.MessageFlags.HasMaxHtlc() || !ours {
 			return nil
 		}
-		newMax := within(to)
 		if newMax == edge.MaxHTLC {
 			return nil
 		}
