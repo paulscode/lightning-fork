@@ -56,8 +56,23 @@ func cappedSplice(t *testing.T, aliceCap, bobCap lnwire.MilliSatoshi,
 	return alice, bob, txid
 }
 
-// reconnect applies reserves and caps on both sides, as at a connection.
+// reconnect applies reserves and caps on both sides, as at a connection,
+// and the channel_reestablish exchange, both naming their current funding.
 func reconnect(alice, bob *LightningChannel, aliceSeesBob,
+	bobSeesAlice bool) (SpliceCaps, SpliceCaps) {
+
+	aliceCaps, bobCaps := load(alice, bob, aliceSeesBob, bobSeesAlice)
+	for _, lc := range []*LightningChannel{alice, bob} {
+		cur := fn.Some(lc.channelState.CurrentFundingOutpoint().Hash)
+		lc.ApplyReestablishCaps(cur, cur)
+	}
+
+	return aliceCaps, bobCaps
+}
+
+// load applies reserves and caps on both sides as the channels load for a
+// connection that drops before the channel_reestablish exchange.
+func load(alice, bob *LightningChannel, aliceSeesBob,
 	bobSeesAlice bool) (SpliceCaps, SpliceCaps) {
 
 	alice.ApplySpliceReserves()
@@ -383,4 +398,67 @@ func TestSpliceCapsWithdraw(t *testing.T) {
 	caps, _ = reconnect(alice, bob, true, true)
 	require.True(t, caps.Advertise())
 	require.Equal(t, []lnwire.MilliSatoshi{opening}, caps.AdvertiseFrom())
+}
+
+// TestSpliceCapsDropBeforeExchange checks a connection that drops after the
+// channel loads but before the channel_reestablish exchange: the rise isn't
+// recorded, so the next connection keeps the floor for it again, since the
+// peer may not have seen our lock yet.
+func TestSpliceCapsDropBeforeExchange(t *testing.T) {
+	t.Parallel()
+
+	opening := capOf(10)
+	alice, bob, _ := cappedSplice(t, capOf(500), capOf(400), true)
+
+	aliceCaps, _ := load(alice, bob, true, true)
+	require.True(t, aliceCaps.Raised())
+	require.Equal(t, opening, alice.spliceCapFloor)
+
+	aliceCaps, _ = reconnect(alice, bob, true, true)
+	require.True(t, aliceCaps.Raised(), "the rise counts again")
+	require.Equal(t, opening, alice.spliceCapFloor)
+
+	aliceCaps, _ = reconnect(alice, bob, true, true)
+	require.False(t, aliceCaps.Raised())
+	require.Zero(t, alice.spliceCapFloor)
+}
+
+// TestSpliceCapsLockAtExchangeNextConnection checks that a lock completing
+// at the channel_reestablish exchange records its cap for our HTLCs when the
+// peer applies the caps, so they go up to it from the next connection, with
+// no floor there; with a peer that doesn't, they keep the opening's.
+func TestSpliceCapsLockAtExchangeNextConnection(t *testing.T) {
+	t.Parallel()
+
+	opening := capOf(10)
+	for _, applies := range []bool{true, false} {
+		alice, bob, txid := cappedSplice(t, capOf(500), capOf(400),
+			false)
+
+		// The lock completes as the two reconnect.
+		load(alice, bob, applies, true)
+		alice.ApplyReestablishCaps(fn.Some(txid), fn.Some(txid))
+		scid := lnwire.ShortChannelID{BlockHeight: 900_100, TxIndex: 4}
+		require.NoError(t, alice.LockPendingFunding(txid, scid))
+		require.NoError(t, bob.LockPendingFunding(txid, scid))
+
+		rec, found, err := alice.channelState.FetchSpliceReserves()
+		require.NoError(t, err)
+		require.True(t, found)
+		require.Equal(t, capOf(500), rec.InForceOurCap)
+
+		aliceCaps, _ := reconnect(alice, bob, applies, true)
+		require.False(t, aliceCaps.Raised())
+		require.Zero(t, alice.spliceCapFloor)
+		if !applies {
+			require.Equal(t, opening, rec.InForceTheirCap)
+			require.Equal(t, opening, aliceCaps.Theirs)
+			continue
+		}
+		require.Equal(t, capOf(400), rec.InForceTheirCap)
+
+		htlc, _ := createHTLC(3, capOf(20))
+		addAndReceiveHTLC(t, alice, bob, htlc, nil)
+		require.NoError(t, ForceStateTransition(alice, bob))
+	}
 }
