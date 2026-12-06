@@ -3,6 +3,7 @@ package lnwallet
 import (
 	"fmt"
 
+	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/lightningnetwork/lnd/channeldb"
@@ -381,4 +382,26 @@ func (lc *LightningChannel) capFloorAllows(
 	}
 
 	return nil
+}
+
+// LimitsInForce returns, for this connection, the channel reserves in force,
+// ours and the peer's, and the most our HTLCs may have in flight: the cap in
+// the channel's config, or the sending floor below it. A splice can change
+// the reserves as the channel loads and at the channel_reestablish exchange,
+// while the stored channel only takes them at the next commitment, and the
+// floor is never stored.
+func (lc *LightningChannel) LimitsInForce() (btcutil.Amount, btcutil.Amount,
+	lnwire.MilliSatoshi) {
+
+	lc.RLock()
+	defer lc.RUnlock()
+
+	local := lc.channelState.LocalChanCfg
+	remote := lc.channelState.RemoteChanCfg
+	sendCap := local.MaxPendingAmount
+	if lc.spliceCapFloor != 0 && lc.spliceCapFloor < sendCap {
+		sendCap = lc.spliceCapFloor
+	}
+
+	return local.ChanReserve, remote.ChanReserve, sendCap
 }

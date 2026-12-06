@@ -462,3 +462,31 @@ func TestSpliceCapsLockAtExchangeNextConnection(t *testing.T) {
 		require.NoError(t, ForceStateTransition(alice, bob))
 	}
 }
+
+// TestSpliceLimitsInForce checks what listchannels reports for a connection:
+// the sending floor below the cap in the config on the connection it rose
+// at, the cap itself from the next, and the reserves applied as the channel
+// loaded.
+func TestSpliceLimitsInForce(t *testing.T) {
+	t.Parallel()
+
+	opening := capOf(10)
+	alice, bob, _ := cappedSplice(t, capOf(500), capOf(400), true)
+
+	reconnect(alice, bob, true, true)
+	local, remote, sendCap := alice.LimitsInForce()
+	require.Equal(t, opening, sendCap)
+	require.Equal(t, capOf(400),
+		alice.channelState.LocalChanCfg.MaxPendingAmount)
+	require.Equal(t, alice.channelState.LocalChanCfg.ChanReserve, local)
+	require.Equal(t, alice.channelState.RemoteChanCfg.ChanReserve, remote)
+
+	reconnect(alice, bob, true, true)
+	_, _, sendCap = alice.LimitsInForce()
+	require.Equal(t, capOf(400), sendCap)
+
+	// The peer drops the bit: the opening's for our new HTLCs.
+	reconnect(alice, bob, false, true)
+	_, _, sendCap = alice.LimitsInForce()
+	require.Equal(t, opening, sendCap)
+}

@@ -4981,6 +4981,7 @@ func (r *rpcServer) ListChannels(ctx context.Context,
 		if err != nil {
 			return nil, err
 		}
+		showLimitsInForce(channel, r.server.htlcSwitch, channelID)
 
 		// We'll only skip returning this channel if we were requested
 		// for a specific kind and this channel doesn't satisfy it.
@@ -5053,6 +5054,41 @@ func createChannelConstraint(
 		MaxPendingAmtMsat: uint64(chanCfg.MaxPendingAmount),
 		MinHtlcMsat:       uint64(chanCfg.MinHTLC),
 		MaxAcceptedHtlcs:  uint32(chanCfg.MaxAcceptedHtlcs),
+	}
+}
+
+// limitsInForce is a link that reports the channel's reserves and the most
+// our HTLCs may have in flight as in force on its connection.
+type limitsInForce interface {
+	LimitsInForce() (btcutil.Amount, btcutil.Amount, lnwire.MilliSatoshi)
+}
+
+// showLimitsInForce reports, for a channel with a link, the reserves and our
+// in-flight cap in force on its connection rather than the stored ones: after
+// a splice they change as the channel loads or at the channel_reestablish
+// exchange, before the next commitment stores them, and a cap that rose keeps
+// a lower one for our own HTLCs on that connection, or the opening's with a
+// peer that doesn't apply splice caps.
+func showLimitsInForce(channel *lnrpc.Channel,
+	sw *htlcswitch.Switch, chanID lnwire.ChannelID) {
+
+	link, err := sw.GetLink(chanID)
+	if err != nil {
+		return
+	}
+	l, ok := link.(limitsInForce)
+	if !ok {
+		return
+	}
+	local, remote, sendCap := l.LimitsInForce()
+	channel.LocalChanReserveSat = int64(local)
+	channel.RemoteChanReserveSat = int64(remote)
+	if channel.LocalConstraints != nil {
+		channel.LocalConstraints.ChanReserveSat = uint64(local)
+		channel.LocalConstraints.MaxPendingAmtMsat = uint64(sendCap)
+	}
+	if channel.RemoteConstraints != nil {
+		channel.RemoteConstraints.ChanReserveSat = uint64(remote)
 	}
 }
 

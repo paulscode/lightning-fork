@@ -2635,6 +2635,14 @@ func (l *channelLink) ChanID() lnwire.ChannelID {
 // can accept an HTLC.
 //
 // NOTE: Part of the ChannelLink interface.
+// LimitsInForce returns the channel's reserves and the most our HTLCs may have
+// in flight, as in force on this connection (see the channel's).
+func (l *channelLink) LimitsInForce() (btcutil.Amount, btcutil.Amount,
+	lnwire.MilliSatoshi) {
+
+	return l.channel.LimitsInForce()
+}
+
 func (l *channelLink) Bandwidth() lnwire.MilliSatoshi {
 	// Get the balance available on the channel for new HTLCs. This takes
 	// the channel reserve into account so HTLCs up to this value won't
