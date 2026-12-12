@@ -171,6 +171,13 @@ message Offer {
 
     // Whether a request may ask for any quantity.
     bool quantity_any = 15;
+
+    // The introduction node of each of the offer's blinded paths, where the
+    // path names it by node id (33 bytes, compressed). A path that names its
+    // introduction node by channel instead is left out. For this node's own
+    // offers these are the channel peers the paths start at, which an offer
+    // without the node id depends on to be reached.
+    repeated bytes path_introduction_nodes = 16;
 }
 
 message CreateOfferResponse {

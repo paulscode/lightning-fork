@@ -197,9 +197,15 @@ type Offer struct {
 	// Zero with quantity_any set means any quantity.
 	QuantityMax uint64 `protobuf:"varint,14,opt,name=quantity_max,json=quantityMax,proto3" json:"quantity_max,omitempty"`
 	// Whether a request may ask for any quantity.
-	QuantityAny   bool `protobuf:"varint,15,opt,name=quantity_any,json=quantityAny,proto3" json:"quantity_any,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	QuantityAny bool `protobuf:"varint,15,opt,name=quantity_any,json=quantityAny,proto3" json:"quantity_any,omitempty"`
+	// The introduction node of each of the offer's blinded paths, where the
+	// path names it by node id (33 bytes, compressed). A path that names its
+	// introduction node by channel instead is left out. For this node's own
+	// offers these are the channel peers the paths start at, which an offer
+	// without the node id depends on to be reached.
+	PathIntroductionNodes [][]byte `protobuf:"bytes,16,rep,name=path_introduction_nodes,json=pathIntroductionNodes,proto3" json:"path_introduction_nodes,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *Offer) Reset() {
@@ -335,6 +341,13 @@ func (x *Offer) GetQuantityAny() bool {
 		return x.QuantityAny
 	}
 	return false
+}
+
+func (x *Offer) GetPathIntroductionNodes() [][]byte {
+	if x != nil {
+		return x.PathIntroductionNodes
+	}
+	return nil
 }
 
 type CreateOfferResponse struct {
@@ -1584,7 +1597,7 @@ const file_offersrpc_offers_proto_rawDesc = "" +
 	"\fquantity_any\x18\t \x01(\bR\vquantityAny\x12 \n" +
 	"\fno_issuer_id\x18\n" +
 	" \x01(\bR\n" +
-	"noIssuerId\"\xcc\x03\n" +
+	"noIssuerId\"\x84\x04\n" +
 	"\x05Offer\x12\x19\n" +
 	"\boffer_id\x18\x01 \x01(\fR\aofferId\x12\x16\n" +
 	"\x06bolt12\x18\x02 \x01(\tR\x06bolt12\x12 \n" +
@@ -1603,7 +1616,8 @@ const file_offersrpc_offers_proto_rawDesc = "" +
 	"\x06chains\x18\f \x03(\fR\x06chains\x12\x16\n" +
 	"\x06issuer\x18\r \x01(\tR\x06issuer\x12!\n" +
 	"\fquantity_max\x18\x0e \x01(\x04R\vquantityMax\x12!\n" +
-	"\fquantity_any\x18\x0f \x01(\bR\vquantityAny\"W\n" +
+	"\fquantity_any\x18\x0f \x01(\bR\vquantityAny\x126\n" +
+	"\x17path_introduction_nodes\x18\x10 \x03(\fR\x15pathIntroductionNodes\"W\n" +
 	"\x13CreateOfferResponse\x12&\n" +
 	"\x05offer\x18\x01 \x01(\v2\x10.offersrpc.OfferR\x05offer\x12\x18\n" +
 	"\acreated\x18\x02 \x01(\bR\acreated\"4\n" +
