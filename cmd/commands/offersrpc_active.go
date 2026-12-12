@@ -61,6 +61,9 @@ var createOfferCommand = cli.Command{
 	An offer with an amount must have a description. Blinded paths are
 	added when the node announces no address, so payers can still reach
 	it; --with_paths adds them anyway and --no_paths never does.
+	--no_issuer_id also leaves the node id out, so a node with public
+	channels can hand out an offer that doesn't name it: payers reach it
+	only over the blinded paths.
 
 	The same fields always mint the same offer, so creating one again
 	after a restore from seed gives back the string the pool already has;
@@ -112,6 +115,13 @@ var createOfferCommand = cli.Command{
 			Usage: "never add blinded paths, even when the node " +
 				"announces no address",
 		},
+		cli.BoolFlag{
+			Name: "no_issuer_id",
+			Usage: "leave the node id out of the offer: payers " +
+				"reach the node only over its blinded paths " +
+				"(implies --with_paths; needs the node key on " +
+				"this node, not a remote signer)",
+		},
 	},
 	Action: actionDecorator(createOffer),
 }
@@ -140,6 +150,7 @@ func createOffer(ctx *cli.Context) error {
 		Label:          ctx.String("label"),
 		WithPaths:      ctx.Bool("with_paths"),
 		NoPaths:        ctx.Bool("no_paths"),
+		NoIssuerId:     ctx.Bool("no_issuer_id"),
 	})
 	if err != nil {
 		return err

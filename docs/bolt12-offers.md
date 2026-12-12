@@ -39,6 +39,27 @@ run besides `lnd`.
 Run `lncli offer invoices` to see the invoices issued for the offer and
 whether each was settled, and `lncli offer list` for the count.
 
+## An offer that doesn't name the node
+
+An offer normally names the node by its id (`offer_issuer_id`), so anyone
+holding the offer can look the node up, with its public channels. To hand
+out an offer that doesn't name it, add `--no_issuer_id`:
+
+```
+lncli offer create --description "..." --no_issuer_id
+```
+
+The offer then carries only blinded paths (it implies `--with_paths`), and
+payers reach the node over those alone. BOLT 12 allows this for an offer with
+paths: each invoice is signed by the node's blinded id on the path the
+request came over, rather than by its node id, and the payer checks that
+id against the path it used. The invoice's payment paths are blinded as
+usual. The node needs a peer to start a path at; without one the offer is
+refused rather than made without any way to reach the node.
+
+This needs the node key on the node itself: with a remote signer, which
+can't sign as a blinded id, `--no_issuer_id` is refused.
+
 ## The same offer after a restore
 
 An offer's identity is a function of its fields under a secret the node

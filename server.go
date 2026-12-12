@@ -983,6 +983,18 @@ func newServer(ctx context.Context, cfg *Config, listenAddrs []net.Addr,
 	if err != nil {
 		return nil, err
 	}
+	// An offer that leaves out the node id has its invoices signed by
+	// the node's blinded id on a path, which needs the node key here: not
+	// with a remote signer.
+	blindedSigner, err := offerserve.NewKeyRingBlindedSigner(
+		cc.KeyRing, *nodeKeyDesc,
+	)
+	if err != nil {
+		srvrLog.Infof("Offers without the node id are unavailable: %v",
+			err)
+		blindedSigner = nil
+	}
+
 	s.offersManager, err = offers.NewManager(offers.Config{
 		ChainHash:   [32]byte(cfg.ActiveNetParams.ChainHash),
 		IssuerKey:   *nodeKeyDesc,
@@ -993,6 +1005,7 @@ func newServer(ctx context.Context, cfg *Config, listenAddrs []net.Addr,
 		NodeReachable: func() bool {
 			return len(s.getNodeAnnouncement().Addresses) > 0
 		},
+		CanOmitIssuerID: blindedSigner != nil,
 	})
 	if err != nil {
 		return nil, err
@@ -1014,13 +1027,14 @@ func newServer(ctx context.Context, cfg *Config, listenAddrs []net.Addr,
 		return nil, err
 	}
 	s.offerServer, err = offerserve.New(offerserve.Config{
-		Manager:    s.offersManager,
-		Invoices:   s.offerInvoices,
-		Messenger:  s.onionMessenger,
-		ChainHash:  [32]byte(cfg.ActiveNetParams.ChainHash),
-		NodeKey:    *nodeKeyDesc,
-		Signer:     cc.KeyRing,
-		AddInvoice: s.addOfferInvoice,
+		Manager:       s.offersManager,
+		Invoices:      s.offerInvoices,
+		Messenger:     s.onionMessenger,
+		ChainHash:     [32]byte(cfg.ActiveNetParams.ChainHash),
+		NodeKey:       *nodeKeyDesc,
+		Signer:        cc.KeyRing,
+		BlindedSigner: blindedSigner,
+		AddInvoice:    s.addOfferInvoice,
 		InvoiceSettled: func(ctx context.Context,
 			hash [32]byte) (bool, error) {
 
@@ -6073,8 +6087,8 @@ func (s *server) deleteCanceledOfferInvoice(ctx context.Context,
 // path settings, whose paths are read back for the BOLT 12 invoice to
 // carry.
 func (s *server) addOfferInvoice(ctx context.Context, amountMsat uint64,
-	description string, expiry time.Duration) (*offerserve.CreatedInvoice,
-	error) {
+	description string, expiry time.Duration,
+	private bool) (*offerserve.CreatedInvoice, error) {
 
 	defaultDelta := s.cfg.Bitcoin.TimeLockDelta
 	blindCfg := s.cfg.Routing.BlindedPaths
@@ -6122,16 +6136,28 @@ func (s *server) addOfferInvoice(ctx context.Context, amountMsat uint64,
 			for _, peer := range s.unreceivablePeers(amt) {
 				r.NodeOmissionSet.Add(peer)
 			}
+			find := func(r *routing.BlindedPathRestrictions) (
+				[]*route.Route, error) {
+
+				return s.chanRouter.FindBlindedPaths(
+					selfNode, amt,
+					s.defaultMC.GetProbability, r,
+				)
+			}
+
+			// For an offer that leaves the node id out, a path
+			// starting at this node would name it: at least one
+			// real hop, and no fallback.
+			if private {
+				r.MinDistanceFromIntroNode = max(
+					r.MinDistanceFromIntroNode, 1,
+				)
+
+				return find(&r)
+			}
 
 			routes, fellBack, err := offerserve.FindPathsWithFallback(
-				func(r *routing.BlindedPathRestrictions) (
-					[]*route.Route, error) {
-
-					return s.chanRouter.FindBlindedPaths(
-						selfNode, amt,
-						s.defaultMC.GetProbability, r,
-					)
-				}, &r,
+				find, &r,
 			)
 			if fellBack {
 				srvrLog.Infof("No peer can start a blinded " +

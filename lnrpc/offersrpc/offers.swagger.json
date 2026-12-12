@@ -320,6 +320,10 @@
         "quantity_any": {
           "type": "boolean",
           "description": "Let a request ask for any quantity. Excludes quantity_max."
+        },
+        "no_issuer_id": {
+          "type": "boolean",
+          "description": "Leave the node id (offer_issuer_id) out of the offer, so it does not\nname this node: payers reach it only over the offer's blinded paths,\nand each invoice is signed by this node's blinded id on the path the\nrequest came over. Implies with_paths; refused with no_paths, when no\npath can be built, or when the node key is on a remote signer."
         }
       }
     },
