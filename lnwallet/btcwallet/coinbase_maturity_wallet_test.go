@@ -235,6 +235,7 @@ func TestMinedCoinbaseDetails(t *testing.T) {
 		}
 		details, err := minedTransactionsToDetails(
 			tc.height+10, block, params,
+			coinbaseMaturityOf(nil, params),
 		)
 		require.NoError(t, err)
 		require.Len(t, details, 2)
@@ -246,4 +247,23 @@ func TestMinedCoinbaseDetails(t *testing.T) {
 		require.False(t, details[1].Coinbase)
 		require.Zero(t, details[1].SpendableHeight)
 	}
+}
+
+// fixedMaturity is a wallet that knows its own coinbase maturity.
+type fixedMaturity int32
+
+func (f fixedMaturity) CoinbaseMaturity(int32) int32 { return int32(f) }
+
+// TestCoinbaseMaturityOf checks that lnd asks the wallet for the depth when
+// the wallet has its own answer (btcwallet's, which knows where the long
+// maturity ended), and falls back to the chain parameters otherwise.
+func TestCoinbaseMaturityOf(t *testing.T) {
+	t.Parallel()
+
+	params := &chaincfg.MainNetParams
+	require.EqualValues(t, 100, coinbaseMaturityOf(
+		fixedMaturity(100), params,
+	)(979919))
+	require.EqualValues(t, 25920, coinbaseMaturityOf(nil, params)(979919))
+	require.EqualValues(t, 6480, coinbaseMaturityOf(nil, params)(979000))
 }

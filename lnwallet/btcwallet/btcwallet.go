@@ -1568,6 +1568,7 @@ func (b *BtcWallet) GetTransactionDetails(
 				Height:    tx.Height,
 				Timestamp: tx.Summary.Timestamp},
 			b.netParams,
+			coinbaseMaturityOf(b.wallet, b.netParams),
 		)
 		if err != nil {
 			return nil, err
@@ -1585,6 +1586,7 @@ func minedTransactionsToDetails(
 	currentHeight int32,
 	block base.Block,
 	chainParams *chaincfg.Params,
+	maturity func(height int32) int32,
 ) ([]*lnwallet.TransactionDetail, error) {
 
 	details := make([]*lnwallet.TransactionDetail, 0, len(block.Transactions))
@@ -1647,7 +1649,7 @@ func minedTransactionsToDetails(
 		if blockchain.IsCoinBaseTx(wireTx) {
 			txDetail.Coinbase = true
 			txDetail.SpendableHeight = block.Height +
-				coinbaseMaturity(chainParams, block.Height)
+				maturity(block.Height)
 		}
 
 		balanceDelta, err := extractBalanceDelta(tx, wireTx)
@@ -1797,6 +1799,7 @@ func (b *BtcWallet) ListTransactionDetails(startHeight, endHeight int32,
 	for _, blockPackage := range txns.MinedTransactions {
 		details, err := minedTransactionsToDetails(
 			currentHeight, blockPackage, b.netParams,
+			coinbaseMaturityOf(b.wallet, b.netParams),
 		)
 		if err != nil {
 			return nil, 0, 0, err
@@ -1882,6 +1885,9 @@ out:
 					details, err := minedTransactionsToDetails(
 						currentHeight, block,
 						t.w.ChainParams(),
+						coinbaseMaturityOf(
+							t.w, t.w.ChainParams(),
+						),
 					)
 					if err != nil {
 						continue

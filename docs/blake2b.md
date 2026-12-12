@@ -485,6 +485,13 @@ so lnd builds against a btcwallet fork
 `wallet/coinbase_maturity.go`) that asks `RelayCoinbaseMaturityAt` for each
 coinbase's own height, and leaves `CoinbaseMaturity` at 100.
 
+Once RDTS has expired, a coinbase mined from the first block whose parent's
+median time past reached 2027-09-01 needs 100 blocks again, as in Knots. The
+wallet finds that block itself, by the same binary search Knots does over the
+chain backend's headers, once a new block's time comes within two hours of the
+expiry; until it has, and after a reorg until it finds it again, every
+coinbase keeps the long depth, so a coin is never offered early.
+
 Every path that selects coins follows: `SendOutputs`, `CreateSimpleTx`,
 `FundPsbt`, `ListUnspentWitness`, and so channel opens funded from the node
 wallet. Until then the coin is in none of the wallet's spendable balances,

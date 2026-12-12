@@ -27,6 +27,22 @@ func coinbaseMaturity(params *chaincfg.Params, height int32) int32 {
 	return maturity
 }
 
+// coinbaseMaturityOf returns the depth function the wallet w decides with:
+// its own, which knows where the long maturity ended once the chain is past
+// the RDTS expiry, or the fixed rule for a wallet without one, which never
+// answers shallower.
+func coinbaseMaturityOf(w interface{},
+	params *chaincfg.Params) func(height int32) int32 {
+
+	if m, ok := w.(interface{ CoinbaseMaturity(int32) int32 }); ok {
+		return m.CoinbaseMaturity
+	}
+
+	return func(height int32) int32 {
+		return coinbaseMaturity(params, height)
+	}
+}
+
 // wtxmgrNamespace is the bucket btcwallet keeps its transaction store under.
 // btcwallet does not export it; it has not changed since the store existed.
 var wtxmgrNamespace = []byte("wtxmgr")
@@ -63,7 +79,7 @@ func (b *BtcWallet) ImmatureCoinbaseOutputs() ([]*lnwallet.Utxo, error) {
 		return nil, nil
 	}
 
-	params := w.ChainParams()
+	maturity := coinbaseMaturityOf(w, w.ChainParams())
 	tip := w.SyncedTo().Height
 
 	var immature []*lnwallet.Utxo
@@ -82,8 +98,7 @@ func (b *BtcWallet) ImmatureCoinbaseOutputs() ([]*lnwallet.Utxo, error) {
 			if !output.FromCoinBase || output.Height <= 0 {
 				continue
 			}
-			spendable := output.Height +
-				coinbaseMaturity(params, output.Height)
+			spendable := output.Height + maturity(output.Height)
 
 			// The wallet offers an output once tip-height+1 reaches
 			// the maturity, so one whose spend could go in the
