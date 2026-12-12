@@ -105,6 +105,7 @@ func TestSpliceCapsApplied(t *testing.T) {
 	require.Equal(t, SpliceCaps{
 		Ours: capOf(500), Theirs: capOf(400), TheirsBefore: opening,
 		Opening: opening, Floor: opening, PeerApplies: true,
+		Outgrown: []lnwire.MilliSatoshi{opening},
 	}, aliceCaps)
 	require.True(t, aliceCaps.Raised())
 	require.Equal(t, capOf(500),
@@ -324,6 +325,44 @@ func TestSpliceCapsAdvertise(t *testing.T) {
 	require.True(t, caps.Advertise())
 	require.Equal(t, []lnwire.MilliSatoshi{opening, capOf(400)},
 		caps.AdvertiseFrom())
+}
+
+// TestSpliceCapsFollowCapacity checks a splice-in with caps above the
+// channel's capacity, as the Core Lightning port sets them: neither cap rising
+// moves a channel_update held to the opening capacity, so from the connection
+// after the lock it follows the capacity instead, up to the cap our HTLCs go
+// up to. Not before the lock, and not on a channel never spliced.
+func TestSpliceCapsFollowCapacity(t *testing.T) {
+	t.Parallel()
+
+	alice, bob, _ := cappedSplice(t, capOf(1_000_000), capOf(1_000_000),
+		false)
+	opening := lnwire.NewMSatFromSatoshis(alice.channelState.Capacity)
+	caps, _ := reconnect(alice, bob, true, true)
+	require.False(t, caps.FollowCapacity())
+
+	scid := lnwire.ShortChannelID{BlockHeight: 900_100, TxIndex: 4}
+	txid := alice.pendingFundings[0].txid()
+	require.NoError(t, alice.LockPendingFunding(txid, scid))
+	require.NoError(t, bob.LockPendingFunding(txid, scid))
+	require.Greater(t, lnwire.NewMSatFromSatoshis(
+		alice.channelState.Capacity), opening)
+
+	// On the connection the caps rise at, the floor holds our HTLCs: not
+	// yet.
+	caps, _ = reconnect(alice, bob, true, true)
+	require.False(t, caps.FollowCapacity())
+
+	caps, _ = reconnect(alice, bob, true, true)
+	require.True(t, caps.FollowCapacity())
+	require.Equal(t, []lnwire.MilliSatoshi{opening}, caps.Outgrown)
+	require.Equal(t, capOf(1_000_000), caps.Theirs)
+
+	// A channel never spliced has nothing it outgrew.
+	a, b, err := CreateTestChannels(t, spliceChanTypes["anchors"])
+	require.NoError(t, err)
+	caps, _ = reconnect(a, b, true, true)
+	require.False(t, caps.FollowCapacity())
 }
 
 // TestSpliceCapsStoredWhenApplied checks that a raised cap is written to the
