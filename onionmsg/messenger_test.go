@@ -61,8 +61,12 @@ type network struct {
 	feats   map[route.Vertex]*lnwire.FeatureVector
 	addrs   map[route.Vertex][]net.Addr
 	chans   map[uint64]*models.ChannelEdgeInfo
+	edgeIDs map[[2]route.Vertex]uint64
 	sent    []sent
 	connect []route.Vertex
+
+	// skipped records each send's skipped transmissions.
+	skipped []int
 
 	// deafOnConnect makes the next connected node not speak onion
 	// messages.
@@ -78,6 +82,8 @@ func newNetwork(t *testing.T) *network {
 		feats: make(map[route.Vertex]*lnwire.FeatureVector),
 		addrs: make(map[route.Vertex][]net.Addr),
 		chans: make(map[uint64]*models.ChannelEdgeInfo),
+
+		edgeIDs: make(map[[2]route.Vertex]uint64),
 	}
 }
 
@@ -112,6 +118,17 @@ func (n *network) peer(a, b *node, channel bool) {
 	}
 }
 
+// unannounce makes the channel between a and b unannounced.
+func (n *network) unannounce(a, b *node) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	id := n.edgeIDs[[2]route.Vertex{
+		route.NewVertex(a.pub()), route.NewVertex(b.pub()),
+	}]
+	n.chans[id].AuthProof = nil
+}
+
 // edge adds a graph edge between a and b, both advertising onion messages,
 // without connecting them.
 func (n *network) edge(a, b *node) {
@@ -125,6 +142,15 @@ func (n *network) edgeLocked(a, b *node) {
 	va, vb := route.NewVertex(a.pub()), route.NewVertex(b.pub())
 	n.edges[va] = append(n.edges[va], vb)
 	n.edges[vb] = append(n.edges[vb], va)
+
+	// Each edge is an announced channel with an id of its own.
+	id := uint64(len(n.edgeIDs)/2 + 1)
+	n.edgeIDs[[2]route.Vertex{va, vb}] = id
+	n.edgeIDs[[2]route.Vertex{vb, va}] = id
+	n.chans[id] = &models.ChannelEdgeInfo{
+		NodeKey1Bytes: va, NodeKey2Bytes: vb,
+		AuthProof: &models.ChannelAuthProof{},
+	}
 	onion := lnwire.NewFeatureVector(
 		lnwire.NewRawFeatureVector(lnwire.OnionMessagesOptional),
 		lnwire.Features,
@@ -142,9 +168,15 @@ func (g graph) ForEachNodeDirectedChannel(_ context.Context,
 
 	g.n.mu.Lock()
 	neighbours := append([]route.Vertex{}, g.n.edges[nodePub]...)
+	ids := make([]uint64, len(neighbours))
+	for i, other := range neighbours {
+		ids[i] = g.n.edgeIDs[[2]route.Vertex{nodePub, other}]
+	}
 	g.n.mu.Unlock()
-	for _, other := range neighbours {
-		err := cb(&graphdb.DirectedChannel{OtherNode: other})
+	for i, other := range neighbours {
+		err := cb(&graphdb.DirectedChannel{
+			OtherNode: other, ChannelID: ids[i],
+		})
 		if err != nil {
 			return err
 		}
@@ -177,6 +209,13 @@ func (n *network) messenger(nd *node, opts ...func(*Config)) (*Messenger,
 	cfg := Config{
 		NodeKey: nd.pub(),
 		Graph:   graph{n},
+		SkipDelay: func(_ context.Context, k int) error {
+			n.mu.Lock()
+			defer n.mu.Unlock()
+			n.skipped = append(n.skipped, k)
+
+			return nil
+		},
 		FetchChannelEdge: func(_ context.Context,
 			scid uint64) (*models.ChannelEdgeInfo, error) {
 
@@ -272,8 +311,15 @@ type delivered struct {
 // route processes the last sent onion message through the network the way
 // real nodes would, hop by hop, and returns what the final node sees.
 func (n *network) route() *delivered {
+	// A send cut short at a node goes out after a wait, apart from the
+	// caller.
+	require.Eventually(n.t, func() bool {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+
+		return len(n.sent) > 0
+	}, 5*time.Second, 5*time.Millisecond, "nothing was sent")
 	n.mu.Lock()
-	require.NotEmpty(n.t, n.sent, "nothing was sent")
 	s := n.sent[len(n.sent)-1]
 	n.sent = n.sent[:len(n.sent)-1]
 	n.mu.Unlock()
@@ -1273,4 +1319,278 @@ func TestNewRequirements(t *testing.T) {
 		_, err := New(c)
 		require.Error(t, err)
 	}
+}
+
+// TestFirstHop covers sends that may leave only through one peer: they
+// don't go straight to a reply path's introduction node just because it is
+// connected to us; where the route comes to us, the message carries on from
+// here as a forwarding node would send it, so nothing downstream shows
+// whether we are that node; and with no route from that peer nothing is
+// sent.
+func TestFirstHop(t *testing.T) {
+	t.Parallel()
+
+	nw := newNetwork(t)
+	us, in, prober, stray := nw.newNode(), nw.newNode(), nw.newNode(),
+		nw.newNode()
+	ctx := context.Background()
+
+	// Built while they have no peers: one-hop paths naming themselves.
+	p, _ := nw.messenger(prober)
+	toProber, err := p.BuildReplyPath(ctx, []byte{0xa1})
+	require.NoError(t, err)
+	st, _ := nw.messenger(stray)
+	toStray, err := st.BuildReplyPath(ctx, []byte{0xa2})
+	require.NoError(t, err)
+
+	// The request came in from in. The prober has a channel with in
+	// and a bare connection to us; the stray only a bare connection.
+	nw.peer(us, in, true)
+	nw.peer(in, prober, true)
+	nw.peer(us, prober, false)
+	nw.peer(us, stray, false)
+	s, _ := nw.messenger(us)
+
+	// Routed the usual way, the reply goes straight to the prober.
+	err = s.Send(ctx, Destination{Path: toProber},
+		payload(TypeInvoice, []byte{1}), nil)
+	require.NoError(t, err)
+	d := nw.route()
+	require.Equal(t, [][33]byte{prober.id()}, d.hops)
+	require.Equal(t, us.id(), d.from)
+
+	// Through in, it reaches the prober from in.
+	err = s.Send(ctx, Destination{Path: toProber},
+		payload(TypeInvoice, []byte{2}), nil, FirstHop(in.pub()))
+	require.NoError(t, err)
+	d = nw.route()
+	require.Equal(t, prober.id(), d.at)
+	require.Equal(t, [][33]byte{in.id(), prober.id()}, d.hops)
+	require.Equal(t, in.id(), d.from)
+	require.Equal(t, []byte{0xa1}, d.pathID(t, prober))
+	require.Empty(t, nw.skipped)
+
+	// A reply path that starts at us: we handle our hop and hand the
+	// message to the next node, as the introduction node would, after
+	// waiting for the two transmissions left out.
+	i, _ := nw.messenger(in)
+	viaUs, err := i.BuildReplyPath(ctx, []byte{0xa3})
+	require.NoError(t, err)
+	intro, ok := viaUs.IntroductionNode.(lnwire.PubkeyIntro)
+	require.True(t, ok)
+	require.True(t, intro.Pubkey.IsEqual(us.pub()))
+	err = s.Send(ctx, Destination{Path: viaUs},
+		payload(TypeInvoice, []byte{3}), nil, FirstHop(in.pub()))
+	require.NoError(t, err)
+	d = nw.route()
+	require.Equal(t, [][33]byte{in.id()}, d.hops)
+	require.Equal(t, us.id(), d.from)
+	require.Equal(t, []byte{0xa3}, d.pathID(t, in))
+	require.Equal(t, []int{2}, nw.skipped)
+
+	// A reply path starting at a node the route from in reaches only
+	// through us: it leaves from here, and the node sees it come from
+	// us, as it would from any node in our place.
+	leaf := nw.newNode()
+	l, _ := nw.messenger(leaf)
+	toLeaf, err := l.BuildReplyPath(ctx, []byte{0xa4})
+	require.NoError(t, err)
+	nw.peer(us, leaf, true)
+	err = s.Send(ctx, Destination{Path: toLeaf},
+		payload(TypeInvoice, []byte{4}), nil, FirstHop(in.pub()))
+	require.NoError(t, err)
+	d = nw.route()
+	require.Equal(t, [][33]byte{leaf.id()}, d.hops)
+	require.Equal(t, us.id(), d.from)
+	require.Equal(t, []int{2, 2}, nw.skipped)
+
+	// No route from in to the stray: nothing is sent, not even straight
+	// to the stray, and nothing is dialled.
+	nw.mu.Lock()
+	before := len(nw.sent)
+	nw.mu.Unlock()
+	err = s.Send(ctx, Destination{Path: toStray},
+		payload(TypeInvoice, []byte{5}), nil, FirstHop(in.pub()),
+		AllowConnect())
+	require.ErrorIs(t, err, ErrUnreachable)
+	nw.mu.Lock()
+	require.Len(t, nw.sent, before)
+	require.Empty(t, nw.connect)
+	nw.mu.Unlock()
+
+	// A first hop that isn't a peer.
+	other := nw.newNode()
+	err = s.Send(ctx, Destination{Path: toProber},
+		payload(TypeInvoice, []byte{6}), nil, FirstHop(other.pub()))
+	require.ErrorIs(t, err, ErrUnreachable)
+}
+
+// TestFirstHopPublicView checks that a send with a fixed first hop finds its
+// route over what the whole network can see, so that whether a reply goes
+// out doesn't depend on this node's unannounced channels or on whether it
+// has announced itself.
+func TestFirstHopPublicView(t *testing.T) {
+	t.Parallel()
+
+	nw := newNetwork(t)
+	us, in, far := nw.newNode(), nw.newNode(), nw.newNode()
+	ctx := context.Background()
+
+	// far's own path, built before it has peers.
+	f, _ := nw.messenger(far)
+	toFar, err := f.BuildReplyPath(ctx, []byte{0xb1})
+	require.NoError(t, err)
+
+	// We are a private node: our only channel, with in, is unannounced.
+	// far has an unannounced channel with us and nothing else.
+	nw.peer(us, in, true)
+	nw.unannounce(us, in)
+	nw.peer(us, far, true)
+	nw.unannounce(us, far)
+	s, _ := nw.messenger(us)
+
+	// A reply path starting at us, as a prober testing whether we are the
+	// issuer would build: no one else could route to us from in, so
+	// neither do we.
+	i, _ := nw.messenger(in)
+	viaUs, err := i.BuildReplyPath(ctx, []byte{0xb2})
+	require.NoError(t, err)
+	err = s.Send(ctx, Destination{Path: viaUs},
+		payload(TypeInvoice, []byte{1}), nil, FirstHop(in.pub()))
+	require.ErrorIs(t, err, ErrUnreachable)
+
+	// A path reached from in only over our unannounced channel.
+	err = s.Send(ctx, Destination{Path: toFar},
+		payload(TypeInvoice, []byte{2}), nil, FirstHop(in.pub()))
+	require.ErrorIs(t, err, ErrUnreachable)
+
+	// Sent the usual way, both still go.
+	err = s.Send(ctx, Destination{Path: toFar},
+		payload(TypeInvoice, []byte{3}), nil)
+	require.NoError(t, err)
+	nw.route()
+
+	// An introduction node named by our unannounced channel.
+	var raw [8]byte
+	binary.BigEndian.PutUint64(raw[:], nw.edgeIDs[[2]route.Vertex{
+		route.NewVertex(us.pub()), route.NewVertex(far.pub()),
+	}])
+	sciddir, err := lnwire.NewSciddirIntro(1, raw)
+	require.NoError(t, err)
+	byChan := *toFar
+	byChan.IntroductionNode = sciddir
+	err = s.Send(ctx, Destination{Path: &byChan},
+		payload(TypeInvoice, []byte{4}), nil, FirstHop(in.pub()))
+	require.ErrorIs(t, err, ErrUnreachable)
+
+	// Once the channels are announced, the same sends go, cut short at
+	// us.
+	nw.mu.Lock()
+	for _, e := range nw.chans {
+		e.AuthProof = &models.ChannelAuthProof{}
+	}
+	nw.mu.Unlock()
+	err = s.Send(ctx, Destination{Path: viaUs},
+		payload(TypeInvoice, []byte{5}), nil, FirstHop(in.pub()))
+	require.NoError(t, err)
+	d := nw.route()
+	require.Equal(t, [][33]byte{in.id()}, d.hops)
+	require.Equal(t, us.id(), d.from)
+	err = s.Send(ctx, Destination{Path: toFar},
+		payload(TypeInvoice, []byte{6}), nil, FirstHop(in.pub()))
+	require.NoError(t, err)
+	d = nw.route()
+	require.Equal(t, [][33]byte{far.id()}, d.hops)
+	require.Equal(t, us.id(), d.from)
+}
+
+// TestFirstHopMixedChannels covers an announced node with one unannounced
+// channel: routes over its announced channels are used, the unannounced one
+// is not.
+func TestFirstHopMixedChannels(t *testing.T) {
+	t.Parallel()
+
+	nw := newNetwork(t)
+	us, in, pub, priv := nw.newNode(), nw.newNode(), nw.newNode(),
+		nw.newNode()
+	ctx := context.Background()
+	pb, _ := nw.messenger(pub)
+	toPub, err := pb.BuildReplyPath(ctx, []byte{0xc1})
+	require.NoError(t, err)
+	pv, _ := nw.messenger(priv)
+	toPriv, err := pv.BuildReplyPath(ctx, []byte{0xc2})
+	require.NoError(t, err)
+
+	nw.peer(us, in, true)
+	nw.peer(us, pub, true)
+	nw.peer(us, priv, true)
+	nw.unannounce(us, priv)
+	s, _ := nw.messenger(us)
+
+	err = s.Send(ctx, Destination{Path: toPub},
+		payload(TypeInvoice, []byte{1}), nil, FirstHop(in.pub()))
+	require.NoError(t, err)
+	d := nw.route()
+	require.Equal(t, [][33]byte{pub.id()}, d.hops)
+	require.Equal(t, us.id(), d.from)
+
+	err = s.Send(ctx, Destination{Path: toPriv},
+		payload(TypeInvoice, []byte{2}), nil, FirstHop(in.pub()))
+	require.ErrorIs(t, err, ErrUnreachable)
+}
+
+// TestDelayedSendsWait checks that a send cut short here, with every place
+// for delayed sends taken, waits for one rather than being dropped.
+func TestDelayedSendsWait(t *testing.T) {
+	t.Parallel()
+
+	nw := newNetwork(t)
+	us, in, leaf := nw.newNode(), nw.newNode(), nw.newNode()
+	ctx := context.Background()
+	l, _ := nw.messenger(leaf)
+	toLeaf, err := l.BuildReplyPath(ctx, []byte{0xd1})
+	require.NoError(t, err)
+	nw.peer(us, in, true)
+	nw.peer(us, leaf, true)
+
+	release := make(chan struct{})
+	s, _ := nw.messenger(us, func(c *Config) {
+		c.SkipDelay = func(ctx context.Context, _ int) error {
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	})
+	for i := 0; i < maxDelayedSends; i++ {
+		err := s.Send(ctx, Destination{Path: toLeaf},
+			payload(TypeInvoice, []byte{byte(i)}), nil,
+			FirstHop(in.pub()))
+		require.NoError(t, err)
+	}
+
+	// One more waits, and gives up with its context.
+	short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	err = s.Send(short, Destination{Path: toLeaf},
+		payload(TypeInvoice, []byte{0xff}), nil, FirstHop(in.pub()))
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	// Once the others go, it gets a place.
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Send(ctx, Destination{Path: toLeaf},
+			payload(TypeInvoice, []byte{0xfe}), nil,
+			FirstHop(in.pub()))
+	}()
+	close(release)
+	require.NoError(t, <-done)
+	require.Eventually(t, func() bool {
+		nw.mu.Lock()
+		defer nw.mu.Unlock()
+
+		return len(nw.sent) == maxDelayedSends+1
+	}, 5*time.Second, 5*time.Millisecond)
 }

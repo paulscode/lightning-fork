@@ -767,6 +767,91 @@ type BlindedHopPolicy struct {
 	MaxHTLCMsat     lnwire.MilliSatoshi
 }
 
+// ErrCoarsenPolicy is returned when a policy can't be rounded to coarse
+// steps: a value would overflow, or the rounded HTLC bounds would cross. The
+// path is then not used, rather than published with exact values.
+var ErrCoarsenPolicy = errors.New("policy can't be rounded to coarse steps")
+
+// CoarsePolicyCLTVStep is the step CoarsenPolicy rounds CLTV deltas up to;
+// a path's final CLTV delta is rounded the same way.
+const CoarsePolicyCLTVStep = 20
+
+// CoarsenPolicy rounds a hop's policy to coarse steps, for a path whose
+// introduction node a payer knows and whose values would otherwise show
+// which of that node's channels leads on: the base fee up to a multiple of
+// 1000 msat, the fee rate up to a multiple of 100 ppm, the CLTV delta up to
+// a multiple of CoarsePolicyCLTVStep blocks, the minimum HTLC up to a power
+// of two, and the maximum HTLC down to one. Each is rounded the way the hop
+// still accepts: it is paid more, given more time, and sent no more than it
+// allows.
+//
+// amt, when set, is the amount to be paid, which must be at least the hop's
+// own minimum HTLC: the rounded minimum is capped at it, so that the path is
+// usable for the payment without falling back to exact values.
+func CoarsenPolicy(policy *BlindedHopPolicy,
+	amt lnwire.MilliSatoshi) (*BlindedHopPolicy, error) {
+
+	c := *policy
+
+	base, ok := roundUp(uint64(c.BaseFee), 1000)
+	if !ok {
+		return nil, fmt.Errorf("%w: base fee %v", ErrCoarsenPolicy,
+			c.BaseFee)
+	}
+	c.BaseFee = lnwire.MilliSatoshi(base)
+
+	rate, ok := roundUp(uint64(c.FeeRate), 100)
+	if !ok || rate > math.MaxUint32 {
+		return nil, fmt.Errorf("%w: fee rate %d", ErrCoarsenPolicy,
+			c.FeeRate)
+	}
+	c.FeeRate = uint32(rate)
+
+	cltv, ok := roundUp(uint64(c.CLTVExpiryDelta), CoarsePolicyCLTVStep)
+	if !ok || cltv > math.MaxUint16 {
+		return nil, fmt.Errorf("%w: CLTV delta %d", ErrCoarsenPolicy,
+			c.CLTVExpiryDelta)
+	}
+	c.CLTVExpiryDelta = uint16(cltv)
+
+	if c.MinHTLCMsat > 0 {
+		n := bits.Len64(uint64(c.MinHTLCMsat - 1))
+		if n >= 63 {
+			return nil, fmt.Errorf("%w: minimum HTLC %v",
+				ErrCoarsenPolicy, c.MinHTLCMsat)
+		}
+		c.MinHTLCMsat = lnwire.MilliSatoshi(1) << n
+	}
+	if amt > 0 && c.MinHTLCMsat > amt {
+		c.MinHTLCMsat = amt
+	}
+	if c.MaxHTLCMsat > 0 {
+		c.MaxHTLCMsat = lnwire.MilliSatoshi(1) <<
+			(bits.Len64(uint64(c.MaxHTLCMsat)) - 1)
+	}
+	if c.MinHTLCMsat > c.MaxHTLCMsat {
+		return nil, fmt.Errorf("%w: HTLC bounds %v..%v",
+			ErrCoarsenPolicy, c.MinHTLCMsat, c.MaxHTLCMsat)
+	}
+
+	return &c, nil
+}
+
+// roundUp rounds v up to a multiple of step, and reports false when that
+// overflows.
+func roundUp(v, step uint64) (uint64, bool) {
+	r := v % step
+	if r == 0 {
+		return v, true
+	}
+	up := v + step - r
+	if up < v {
+		return 0, false
+	}
+
+	return up, true
+}
+
 // AddPolicyBuffer constructs the bufferedChanPolicies for a path hop by taking
 // its actual policy values and multiplying them by the given multipliers.
 // The base fee, fee rate and minimum HTLC msat values are adjusted via the

@@ -94,6 +94,16 @@ func TestOfferForRequest(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, pathed.ID, rec.ID)
 
+	// Over one of our offers' paths: the path id is one of theirs,
+	// whichever offer the request is for. A made-up id is not.
+	require.True(t, env.manager.OverOfferPath(ir, pathed.PathSecret[:]))
+	require.True(t, env.manager.OverOfferPath(
+		requestFor(t, plainOffer), pathed.PathSecret[:],
+	), "our path, though the request is for another offer")
+	require.False(t, env.manager.OverOfferPath(ir, wrong[:]))
+	require.False(t, env.manager.OverOfferPath(ir, nil))
+	require.False(t, env.manager.OverOfferPath(nil, []byte("made up")))
+
 	// Disabled and expired offers are reported as such.
 	require.NoError(t, env.manager.DisableOffer(plain.ID))
 	ir = requestFor(t, plainOffer)

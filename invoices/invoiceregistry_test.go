@@ -11,6 +11,7 @@ import (
 	"testing/quick"
 	"time"
 
+	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/lightningnetwork/lnd/amp"
 	"github.com/lightningnetwork/lnd/chainntnfs"
 	"github.com/lightningnetwork/lnd/channeldb"
@@ -492,6 +493,10 @@ func TestInvoiceRegistry(t *testing.T) {
 		{
 			name: "UnknownInvoice",
 			test: testUnknownInvoice,
+		},
+		{
+			name: "BlindedInvoiceNeedsPathID",
+			test: testBlindedInvoiceNeedsPathID,
 		},
 		{
 			name: "KeySend",
@@ -1607,6 +1612,64 @@ func testUnknownInvoice(t *testing.T,
 	}
 	require.NotNil(t, resolution)
 	checkFailResolution(t, resolution, invpkg.ResultInvoiceNotFound)
+}
+
+// testBlindedInvoiceNeedsPathID checks that an invoice reached only over
+// blinded paths fails an HTLC that didn't come over one, as for an unknown
+// payment hash, and settles one that did.
+func testBlindedInvoiceNeedsPathID(t *testing.T,
+	makeDB func(t *testing.T) (invpkg.InvoiceDB, *clock.TestClock)) {
+
+	t.Parallel()
+	ctx := newTestContext(t, nil, makeDB)
+	ctxb := t.Context()
+
+	invoice := newInvoice(t, false, false)
+	invoice.Terms.Features = lnwire.NewFeatureVector(
+		lnwire.NewRawFeatureVector(
+			lnwire.TLVOnionPayloadRequired,
+			lnwire.PaymentAddrOptional,
+			lnwire.Bolt11BlindedPathsRequired,
+			lnwire.RouteBlindingOptional,
+		), lnwire.Features,
+	)
+	invoice.Terms.PaymentAddr = [32]byte{7, 7}
+	require.True(t, invoice.IsBlinded())
+	_, err := ctx.registry.AddInvoice(ctxb, invoice, testInvoicePaymentHash)
+	require.NoError(t, err)
+
+	// A plain HTLC, with neither MPP record nor path_id, and one with an
+	// MPP record: both look like an unknown payment hash.
+	hodlChan := make(chan interface{}, 1)
+	resolution, err := ctx.registry.NotifyExitHopHtlc(
+		testInvoicePaymentHash, invoice.Terms.Value, testHtlcExpiry,
+		testCurrentHeight, getCircuitKey(0), hodlChan, nil,
+		&mockPayload{},
+	)
+	require.NoError(t, err)
+	checkFailResolution(t, resolution, invpkg.ResultInvoiceNotFound)
+
+	resolution, err = ctx.registry.NotifyExitHopHtlc(
+		testInvoicePaymentHash, invoice.Terms.Value, testHtlcExpiry,
+		testCurrentHeight, getCircuitKey(1), hodlChan, nil,
+		&mockPayload{mpp: record.NewMPP(
+			invoice.Terms.Value, invoice.Terms.PaymentAddr,
+		)},
+	)
+	require.NoError(t, err)
+	checkFailResolution(t, resolution, invpkg.ResultInvoiceNotFound)
+
+	// Over its blinded path, with the path_id, it settles.
+	pathID := chainhash.Hash(invoice.Terms.PaymentAddr)
+	resolution, err = ctx.registry.NotifyExitHopHtlc(
+		testInvoicePaymentHash, invoice.Terms.Value, testHtlcExpiry,
+		testCurrentHeight, getCircuitKey(2), hodlChan, nil,
+		&mockPayload{
+			pathID: &pathID, totalAmtMsat: invoice.Terms.Value,
+		},
+	)
+	require.NoError(t, err)
+	checkSettleResolution(t, resolution, testInvoicePreimage)
 }
 
 // testKeySend tests receiving a spontaneous payment with and without keysend

@@ -1141,6 +1141,20 @@ func (i *InvoiceRegistry) notifyExitHopHtlcLocked(
 	case err != nil:
 		ctx.log(fmt.Sprintf("unable to look up invoice: %v", err))
 		return nil, nil, err
+
+	// An invoice that is reached only over its blinded paths is not
+	// there for an HTLC that didn't come over one: the path_id in the
+	// final hop's data is missing. Answered as for a payment hash we
+	// don't know, so that paying the hash straight to a node can't tell
+	// whether that node issued an invoice that hides it.
+	case existingInvoice.IsBlinded() && ctx.pathID == nil:
+		log.Debugf("HTLC for blinded invoice %v did not arrive over "+
+			"a blinded path, failing it as unknown", ctx.hash)
+
+		return NewFailResolution(
+			ctx.circuitKey, ctx.currentHeight,
+			ResultInvoiceNotFound,
+		), nil, nil
 	}
 
 	// Resolve known replays before invoking the interceptor. An interceptor

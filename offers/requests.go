@@ -39,6 +39,38 @@ func OfferFromRequest(ir *bolt12.InvoiceRequest) *bolt12.Offer {
 	}
 }
 
+// OverOfferPath reports whether a message arrived over a blinded path this
+// node put on one of its offers: its path id is the path secret of a stored
+// offer, or of the offer the request mirrors, which covers an offer not
+// stored again since a restore. Which offer the request is for doesn't
+// matter here: it came over one of our paths either way. A path id is not
+// taken on trust, since anyone can build a blinded path to a node and put
+// any path id in it.
+func (m *Manager) OverOfferPath(ir *bolt12.InvoiceRequest,
+	pathID []byte) bool {
+
+	if len(pathID) == 0 {
+		return false
+	}
+	if m.isOfferPath(pathID) {
+		return true
+	}
+	if ir == nil {
+		return false
+	}
+	offer := OfferFromRequest(ir)
+	if !offer.OfferPaths.IsSome() || !m.IsOurs(offer) {
+		return false
+	}
+	want, err := m.PathSecretFor(offer)
+	if err != nil {
+		return false
+	}
+
+	return len(pathID) == len(want) &&
+		subtle.ConstantTimeCompare(pathID, want[:]) == 1
+}
+
 // OfferForRequest returns the stored offer a request is for, once the
 // request is known to be for one of ours that may be served: the offer it
 // mirrors verifies as minted by this node, it arrived the way the offer
@@ -148,6 +180,7 @@ func (m *Manager) RestoreOffer(offer *bolt12.Offer) (*Record, error) {
 	if err != nil && !errors.Is(err, ErrOfferExists) {
 		return nil, err
 	}
+	m.notePath(record.PathSecret)
 	// A record that was lost may have been disabled before it was lost;
 	// that is not knowable here, so the offer comes back enabled.
 	log.Warnf("Restored offer %v from a request (%s); it is enabled, "+

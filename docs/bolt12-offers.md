@@ -49,13 +49,79 @@ out an offer that doesn't name it, add `--no_issuer_id`:
 lncli offer create --description "..." --no_issuer_id
 ```
 
-The offer then carries only blinded paths (it implies `--with_paths`), and
-payers reach the node over those alone. BOLT 12 allows this for an offer with
+The offer then carries one blinded path (it implies `--with_paths`), and
+payers reach the node over that alone. BOLT 12 allows this for an offer with
 paths: each invoice is signed by the node's blinded id on the path the
 request came over, rather than by its node id, and the payer checks that
-id against the path it used. The invoice's payment paths are blinded as
-usual. The node needs a peer to start a path at; without one the offer is
-refused rather than made without any way to reach the node.
+id against the path it used.
+
+### What it hides, and what it doesn't
+
+The path starts at one of the node's channel peers, its introduction node,
+so anyone holding the offer knows the issuer is one of that peer's
+neighbours. The node tries not to narrow that further:
+
+- The offer has one path, not one per peer: several would name several
+  neighbours, and few nodes neighbour them all.
+- An invoice's payment path starts at the same peer and reaches the node in
+  one hop. Its fees, CLTV deltas and HTLC limits are rounded to coarse steps
+  (the base fee up to a multiple of 1000 msat, the fee rate up to 100 ppm,
+  the deltas up to 20 blocks, the HTLC minimum up to a power of two but no
+  more than the amount, the maximum down to a power of two), which makes
+  the channel harder to pick out among the peer's channels. Payers pay a
+  little more for it. When that peer can't pay the node the amount, or a
+  value can't be rounded, the request is refused rather than answered with
+  a path from elsewhere or with exact values.
+- Replies to a request that came over one of the node's offer paths,
+  invoices and errors alike, leave through the peer it came from. The route
+  from there is found over announced channels and nodes only, as any node
+  would find it, and where it comes back to this node the node carries the
+  message on as a forwarding node would, after a short random wait for the
+  hops it skipped. A reply with no such route is dropped. For an offer
+  that names the node this applies to errors too; its invoices may still
+  go another way.
+- Requests over such a path have a rate limit and an error bound of their
+  own, and the offer has its own invoice rate, bound on payable invoices
+  and cache, which nothing sent another way, or for another offer, can use
+  up. A path id is checked against the node's offers before any of this,
+  so a path someone else built to the node, with a made-up path id, gets
+  none of it.
+- A payment to such an invoice must come over its blinded path. One sent
+  straight to the node fails as if the payment hash were unknown (for any
+  invoice with blinded paths, not only these).
+
+What is left:
+
+- The introduction node sees the requests and payments pass and knows they
+  go to the node.
+- The rounded maximum HTLC still gives the channel's size to within a
+  factor of two, and a payer can learn how much the peer can send the node
+  by asking for invoices of different amounts and seeing which are
+  refused. Both rule out the peer's neighbours whose channels don't fit.
+- The node's shared resources, such as how many onion messages it handles
+  at once and how many delayed replies it holds, can be loaded by someone
+  testing whether it is the issuer. The random wait makes replies only
+  roughly alike in timing; many samples, at the rate the path's limit
+  allows, could tell them apart.
+
+The offer hides the node from people holding it; it does not stand up to a
+determined, well-resourced observer. Pick an introduction node with many
+neighbours and channels.
+
+### Reaching it
+
+The path is fixed when the offer is made. It starts at a channel peer that
+relays onion messages, so the node needs such a peer then; without one the
+offer is refused rather than made with no way to reach the node. For
+invoices to be issued, that peer must also signal route blinding and have
+more than one public channel, as any payment path's introduction node must. The offer
+depends on that peer afterwards: if the channel closes or the peer stops
+relaying, the offer can't be reached at all, where an offer that names the
+node could still be. Make a new offer when that happens.
+
+A reply that can't be routed from the introduction node is not sent another
+way (except an invoice for an offer that names the node), so a payer whose
+reply path starts far from that peer may get no answer.
 
 This needs the node key on the node itself: with a remote signer, which
 can't sign as a blinded id, `--no_issuer_id` is refused.

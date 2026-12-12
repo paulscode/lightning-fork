@@ -446,7 +446,9 @@ func TestOfferWithoutIssuerID(t *testing.T) {
 
 	env := newTestEnv(t)
 	ctx := context.Background()
-	env.paths.paths = []lnwire.BlindedPath{fakeBlindedPath(t)}
+	env.paths.paths = []lnwire.BlindedPath{
+		fakeBlindedPath(t), fakeBlindedPath(t),
+	}
 
 	_, _, err := env.manager.CreateOffer(ctx, CreateParams{
 		Description: "a", NoIssuerID: true,
@@ -458,14 +460,22 @@ func TestOfferWithoutIssuerID(t *testing.T) {
 	offer, err := bolt12.DecodeOffer(rec.Offer)
 	require.NoError(t, err)
 	require.True(t, offer.OfferPaths.IsSome())
+	require.Len(t, offer.OfferPaths.ValOpt().UnwrapOrFail(t).Paths, 1,
+		"one path only")
 	require.Nil(t, IssuerID(offer))
 	require.True(t, env.manager.IsOurs(offer))
 	require.Equal(t, rec.PathSecret, env.paths.secrets[len(env.paths.secrets)-1])
 
+	// An offer naming the node keeps them all.
+	named := env.create(t, CreateParams{Description: "n", WithPaths: true})
+	namedOffer, err := bolt12.DecodeOffer(named.Offer)
+	require.NoError(t, err)
+	require.Len(t, namedOffer.OfferPaths.ValOpt().UnwrapOrFail(t).Paths, 2)
+
 	_, _, err = env.manager.CreateOffer(ctx, CreateParams{
 		Description: "c", NoIssuerID: true, NoPaths: true,
 	})
-	require.ErrorIs(t, err, ErrNoIssuerIDNeedsPaths)
+	require.ErrorIs(t, err, ErrNoIssuerIDPathsConflict)
 
 	env.paths.paths = nil
 	_, _, err = env.manager.CreateOffer(ctx, CreateParams{

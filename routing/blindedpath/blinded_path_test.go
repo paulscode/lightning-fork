@@ -1268,3 +1268,66 @@ func decryptAndDecodeHopData(t *testing.T, priv *btcec.PrivateKey,
 
 	return routeData, nextEphem
 }
+
+// TestCoarsenPolicy checks that coarsened values are rounded only the ways
+// the hop still accepts, are capped by the amount, and that a policy that
+// can't be rounded is refused rather than kept exact.
+func TestCoarsenPolicy(t *testing.T) {
+	t.Parallel()
+
+	p := &BlindedHopPolicy{
+		CLTVExpiryDelta: 41,
+		FeeRate:         1,
+		BaseFee:         1001,
+		MinHTLCMsat:     1001,
+		MaxHTLCMsat:     990_000_000,
+	}
+	c, err := CoarsenPolicy(p, 0)
+	require.NoError(t, err)
+	require.Equal(t, &BlindedHopPolicy{
+		CLTVExpiryDelta: 60,
+		FeeRate:         100,
+		BaseFee:         2000,
+		MinHTLCMsat:     1024,
+		MaxHTLCMsat:     536_870_912,
+	}, c)
+
+	// Exact multiples, powers of two and zeros stay.
+	c, err = CoarsenPolicy(&BlindedHopPolicy{
+		CLTVExpiryDelta: 80, MinHTLCMsat: 1024, MaxHTLCMsat: 4096,
+	}, 0)
+	require.NoError(t, err)
+	require.Equal(t, &BlindedHopPolicy{
+		CLTVExpiryDelta: 80, MinHTLCMsat: 1024, MaxHTLCMsat: 4096,
+	}, c)
+
+	// The minimum is capped by the amount, so the path stays usable for
+	// it: a payment of 1010 msat over a hop whose minimum is 1001.
+	c, err = CoarsenPolicy(p, 1010)
+	require.NoError(t, err)
+	require.Equal(t, lnwire.MilliSatoshi(1010), c.MinHTLCMsat)
+	require.Equal(t, lnwire.MilliSatoshi(2000), c.BaseFee,
+		"the rest is still coarse")
+
+	// Bounds that would cross, and values that would overflow, are
+	// refused.
+	_, err = CoarsenPolicy(&BlindedHopPolicy{
+		MinHTLCMsat: 1001, MaxHTLCMsat: 1020,
+	}, 0)
+	require.ErrorIs(t, err, ErrCoarsenPolicy)
+	_, err = CoarsenPolicy(&BlindedHopPolicy{
+		CLTVExpiryDelta: 65530, MaxHTLCMsat: 1,
+	}, 0)
+	require.ErrorIs(t, err, ErrCoarsenPolicy)
+	_, err = CoarsenPolicy(&BlindedHopPolicy{
+		FeeRate: math.MaxUint32, MaxHTLCMsat: 1,
+	}, 0)
+	require.ErrorIs(t, err, ErrCoarsenPolicy)
+
+	// A maximum near the top of the range rounds down without looping.
+	c, err = CoarsenPolicy(&BlindedHopPolicy{
+		MaxHTLCMsat: math.MaxUint64,
+	}, 0)
+	require.NoError(t, err)
+	require.Equal(t, lnwire.MilliSatoshi(1)<<63, c.MaxHTLCMsat)
+}

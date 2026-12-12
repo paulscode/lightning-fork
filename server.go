@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"math"
 	"math/big"
 	prand "math/rand"
 	"net"
@@ -1054,6 +1055,9 @@ func newServer(ctx context.Context, cfg *Config, listenAddrs []net.Addr,
 			return inv.State == invoices.ContractSettled, nil
 		},
 		DeleteCanceledInvoice: s.deleteCanceledOfferInvoice,
+		CancelInvoice: func(ctx context.Context, hash [32]byte) error {
+			return s.invoices.CancelInvoice(ctx, lntypes.Hash(hash))
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -6088,7 +6092,7 @@ func (s *server) deleteCanceledOfferInvoice(ctx context.Context,
 // carry.
 func (s *server) addOfferInvoice(ctx context.Context, amountMsat uint64,
 	description string, expiry time.Duration,
-	private bool) (*offerserve.CreatedInvoice, error) {
+	via *btcec.PublicKey) (*offerserve.CreatedInvoice, error) {
 
 	defaultDelta := s.cfg.Bitcoin.TimeLockDelta
 	blindCfg := s.cfg.Routing.BlindedPaths
@@ -6145,15 +6149,21 @@ func (s *server) addOfferInvoice(ctx context.Context, amountMsat uint64,
 				)
 			}
 
-			// For an offer that leaves the node id out, a path
-			// starting at this node would name it: at least one
-			// real hop, and no fallback.
-			if private {
-				r.MinDistanceFromIntroNode = max(
-					r.MinDistanceFromIntroNode, 1,
-				)
+			// For an offer that leaves the node id out, only a
+			// path from the peer the request came through, in one
+			// real hop: a path starting here would name this node,
+			// and one starting anywhere else would show the payer
+			// another of its neighbours. No fallback.
+			if via != nil {
+				r.MinDistanceFromIntroNode = 1
+				r.NumHops = 1
+				r.MaxNumPaths = math.MaxUint8
+				routes, err := find(&r)
+				if err != nil {
+					return nil, err
+				}
 
-				return find(&r)
+				return offerserve.RoutesFrom(routes, via)
 			}
 
 			routes, fellBack, err := offerserve.FindPathsWithFallback(
@@ -6185,6 +6195,7 @@ func (s *server) addOfferInvoice(ctx context.Context, amountMsat uint64,
 					MinHTLCMsat:     s.cfg.Bitcoin.MinHTLCIn,
 				},
 				MinNumPathHops: blindCfg.NumHops,
+				CoarsePolicies: via != nil,
 			},
 		},
 	)

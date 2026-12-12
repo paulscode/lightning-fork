@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -86,11 +87,16 @@ var (
 		"other")
 
 	// ErrNoIssuerIDNeedsPaths is returned when an offer is to leave out
-	// its issuer id but cannot carry blinded paths: forbidden, or none can
-	// be built (no peer to start one at). Without paths it would name no
+	// its issuer id but no blinded path can be built for it (no channel
+	// peer that relays onion messages to start one at). Without paths it would name no
 	// way to reach the node at all.
 	ErrNoIssuerIDNeedsPaths = errors.New("an offer without the node id " +
 		"needs blinded paths, and none could be built")
+
+	// ErrNoIssuerIDPathsConflict is returned when an offer is to leave
+	// out its issuer id and also to carry no blinded paths.
+	ErrNoIssuerIDPathsConflict = errors.New("an offer without the node " +
+		"id needs blinded paths: no_issuer_id and no_paths conflict")
 
 	// ErrNoIssuerIDUnsupported is returned when an offer is to leave out
 	// its issuer id on a node that cannot sign its invoices then: one
@@ -225,6 +231,48 @@ type CreateParams struct {
 // Manager mints, keeps and serves this node's offers.
 type Manager struct {
 	cfg Config
+
+	// pathsMu guards paths, the path secrets of the stored offers, which
+	// are the path ids of every blinded path this node put on an offer.
+	// Nil until first needed.
+	pathsMu sync.Mutex
+	paths   map[[32]byte]struct{}
+}
+
+// isOfferPath reports whether a path id is that of one of the stored offers'
+// paths.
+func (m *Manager) isOfferPath(pathID []byte) bool {
+	if len(pathID) != 32 {
+		return false
+	}
+	m.pathsMu.Lock()
+	defer m.pathsMu.Unlock()
+
+	if m.paths == nil {
+		records, err := m.cfg.Store.List()
+		if err != nil {
+			log.Errorf("Listing offers for their paths: %v", err)
+
+			return false
+		}
+		m.paths = make(map[[32]byte]struct{}, len(records))
+		for _, r := range records {
+			m.paths[r.PathSecret] = struct{}{}
+		}
+	}
+	_, ok := m.paths[[32]byte(pathID)]
+
+	return ok
+}
+
+// notePath adds a newly stored offer's path secret to those known.
+func (m *Manager) notePath(secret [32]byte) {
+	m.pathsMu.Lock()
+	defer m.pathsMu.Unlock()
+
+	if m.paths != nil {
+		m.paths[secret] = struct{}{}
+	}
 }
 
 // NewManager returns a manager.
@@ -407,7 +455,7 @@ func (m *Manager) CreateOffer(ctx context.Context,
 		return nil, false, ErrPathsConflict
 	}
 	if params.NoIssuerID && params.NoPaths {
-		return nil, false, ErrNoIssuerIDNeedsPaths
+		return nil, false, ErrNoIssuerIDPathsConflict
 	}
 	if params.NoIssuerID && !m.cfg.CanOmitIssuerID {
 		return nil, false, ErrNoIssuerIDUnsupported
@@ -492,17 +540,23 @@ func (m *Manager) CreateOffer(ctx context.Context,
 		if err != nil {
 			return nil, false, fmt.Errorf("offer paths: %w", err)
 		}
+		// An offer without the node id gets one path. Each path
+		// starts at a peer of this node, and two or more would name
+		// as many of its neighbours: few nodes neighbour them all.
+		if params.NoIssuerID && len(paths) > 1 {
+			paths = paths[:1]
+		}
 		if len(paths) > 0 {
 			offer.OfferPaths = tlv.SomeRecordT(
 				tlv.NewRecordT[tlv.TlvType16](
 					lnwire.BlindedPaths{Paths: paths},
 				),
 			)
-		} else {
+		} else if !params.NoIssuerID {
 			log.Warnf("No introduction peer for offer paths; the " +
 				"offer names the node id only")
 		}
-	} else if wantPaths {
+	} else if wantPaths && !params.NoIssuerID {
 		log.Warnf("Offer paths wanted but no path builder is " +
 			"configured; the offer names the node id only")
 	}
@@ -589,6 +643,7 @@ func (m *Manager) CreateOffer(ctx context.Context,
 	if err := m.cfg.Store.Put(record); err != nil {
 		return nil, false, err
 	}
+	m.notePath(record.PathSecret)
 
 	log.Infof("Created offer %v (%s)", record.ID, describe(record))
 

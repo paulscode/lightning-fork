@@ -404,6 +404,7 @@ func rpcError(err error) error {
 		errors.Is(err, offers.ErrExpiryInPast),
 		errors.Is(err, offers.ErrPathsConflict),
 		errors.Is(err, offers.ErrNoIssuerIDNeedsPaths),
+		errors.Is(err, offers.ErrNoIssuerIDPathsConflict),
 		errors.Is(err, offers.ErrNoIssuerIDUnsupported),
 		errors.Is(err, offers.ErrQuantityConflict):
 

@@ -28,25 +28,45 @@ import (
 
 var testChain = [32]byte{0xb2, 0xb2, 1}
 
+// testPeer is the peer requests come in from.
+var testPeer = func() [33]byte {
+	var id [33]byte
+	copy(id[:], testPeerKey.PubKey().SerializeCompressed())
+
+	return id
+}()
+
+var testPeerKey, _ = btcec.NewPrivateKey()
+
 // sent is one message the fake messenger was asked to send.
 type sent struct {
-	dest    onionmsg.Destination
-	payload []*lnwire.FinalHopTLV
+	dest     onionmsg.Destination
+	payload  []*lnwire.FinalHopTLV
+	firstHop *btcec.PublicKey
 }
 
 type fakeMessenger struct {
 	handler onionmsg.Handler
 	sent    []sent
 	err     error
+
+	// firstHopErr fails sends that must leave through one peer.
+	firstHopErr error
 }
 
 func (f *fakeMessenger) OnInvoiceRequest(h onionmsg.Handler) { f.handler = h }
 
 func (f *fakeMessenger) Send(_ context.Context, dest onionmsg.Destination,
 	payload []*lnwire.FinalHopTLV, _ *lnwire.BlindedPath,
-	_ ...onionmsg.SendOption) error {
+	opts ...onionmsg.SendOption) error {
 
-	f.sent = append(f.sent, sent{dest: dest, payload: payload})
+	first := onionmsg.FirstHopFromOptions(opts)
+	if first != nil && f.firstHopErr != nil {
+		return f.firstHopErr
+	}
+	f.sent = append(f.sent, sent{
+		dest: dest, payload: payload, firstHop: first,
+	})
 
 	return f.err
 }
@@ -87,13 +107,14 @@ type env struct {
 	settled  map[[32]byte]bool
 	deleted  map[[32]byte]bool
 	delErr   error
+	canceled map[[32]byte]bool
 }
 
 type addCall struct {
-	amount  uint64
-	desc    string
-	expiry  time.Duration
-	private bool
+	amount uint64
+	desc   string
+	expiry time.Duration
+	via    *btcec.PublicKey
 }
 
 func newEnv(t *testing.T) *env {
@@ -155,11 +176,11 @@ func newEnvOn(t *testing.T, chain [32]byte) *env {
 		Signer:        e.signer,
 		BlindedSigner: blinded,
 		AddInvoice: func(_ context.Context, amount uint64, desc string,
-			expiry time.Duration, private bool) (*CreatedInvoice,
+			expiry time.Duration, via *btcec.PublicKey) (*CreatedInvoice,
 			error) {
 
 			e.added = append(e.added, addCall{
-				amount, desc, expiry, private,
+				amount, desc, expiry, via,
 			})
 			if e.addErr != nil {
 				return nil, e.addErr
@@ -188,6 +209,14 @@ func newEnvOn(t *testing.T, chain [32]byte) *env {
 			hash [32]byte) (bool, error) {
 
 			return e.settled[hash], nil
+		},
+		CancelInvoice: func(_ context.Context, hash [32]byte) error {
+			if e.canceled == nil {
+				e.canceled = make(map[[32]byte]bool)
+			}
+			e.canceled[hash] = true
+
+			return nil
 		},
 		DeleteCanceledInvoice: func(_ context.Context,
 			hash [32]byte) error {
@@ -297,7 +326,7 @@ func (e *env) inbound(ir *bolt12.InvoiceRequest, pathID []byte,
 	require.NoError(e.t, stream.Encode(&buf))
 	raw := buf.Bytes()
 	msg := &onionmsg.Inbound{
-		Peer:           [33]byte{2, 1},
+		Peer:           testPeer,
 		InvoiceRequest: ir,
 		PathID:         pathID,
 		Records: record.CustomSet{
@@ -799,8 +828,9 @@ func TestServeOfferWithoutIssuerID(t *testing.T) {
 	require.NotNil(t, nodeID)
 	require.True(t, nodeID.IsEqual(final))
 	require.False(t, nodeID.IsEqual(e.nodeKey.PubKey()))
-	require.True(t, e.added[len(e.added)-1].private,
-		"payment paths must not start at this node")
+	via := e.added[len(e.added)-1].via
+	require.NotNil(t, via, "payment paths only from the request's peer")
+	require.True(t, via.IsEqual(testPeerKey.PubKey()))
 
 	// The same request bytes not over the offer's paths get no answer,
 	// cached invoice or not: a reply would show which node issued it.
@@ -853,7 +883,122 @@ func TestServeOfferWithoutIssuerID(t *testing.T) {
 		Description: "hidden, no paths", NoIssuerID: true,
 		NoPaths: true,
 	})
-	require.ErrorIs(t, err, offers.ErrNoIssuerIDNeedsPaths)
+	require.ErrorIs(t, err, offers.ErrNoIssuerIDPathsConflict)
+}
+
+// TestReplyRouting checks that replies to requests that came over one of
+// our paths leave through the peer they came from, invoices and errors
+// alike, and that only an invoice for an offer naming the node may take
+// another way when that fails.
+func TestReplyRouting(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	ctx := context.Background()
+	hiddenRec, _, err := e.manager.CreateOffer(ctx, offers.CreateParams{
+		Description: "hidden", NoIssuerID: true,
+	})
+	require.NoError(t, err)
+	hidden := e.decodeOffer(hiddenRec)
+	namedRec, _, err := e.manager.CreateOffer(ctx, offers.CreateParams{
+		Description: "named", WithPaths: true,
+	})
+	require.NoError(t, err)
+	named := e.decodeOffer(namedRec)
+	require.True(t, named.OfferIssuerID.IsSome())
+
+	peer, err := btcec.NewPrivateKey()
+	require.NoError(t, err)
+	session, err := btcec.NewPrivateKey()
+	require.NoError(t, err)
+	path, err := sphinx.BuildBlindedPath(session, []*sphinx.HopInfo{
+		{NodePub: peer.PubKey(), PlainText: []byte{1}},
+		{NodePub: e.nodeKey.PubKey(), PlainText: []byte{2}},
+	})
+	require.NoError(t, err)
+	over := func(ir *bolt12.InvoiceRequest,
+		rec *offers.Record) *onionmsg.Inbound {
+
+		msg := e.inbound(ir, rec.PathSecret[:], true)
+		msg.PathKey = path.LastEphemeralKey
+
+		return msg
+	}
+	last := func() sent { return e.msgr.sent[len(e.msgr.sent)-1] }
+	fromPeer := func(s sent) {
+		require.NotNil(t, s.firstHop)
+		require.True(t, s.firstHop.IsEqual(testPeerKey.PubKey()))
+	}
+
+	// An invoice for each, and an error for a request that fails
+	// validation over a path, all leave through the peer.
+	ir, _ := e.request(hidden, 1000, nil)
+	e.server.Handle(ctx, over(ir, hiddenRec))
+	fromPeer(last())
+	e.lastInvoice()
+	ir, _ = e.request(named, 1000, nil)
+	e.server.Handle(ctx, over(ir, namedRec))
+	fromPeer(last())
+	e.lastInvoice()
+	bad, _ := e.request(hidden, 1000, nil)
+	bad.Signature = tlv.SomeRecordT(
+		tlv.NewPrimitiveRecord[tlv.TlvType240]([64]byte{1}),
+	)
+	e.server.Handle(ctx, over(bad, hiddenRec))
+	fromPeer(last())
+	e.lastError()
+
+	// A path id made up by whoever built the path is not one of ours:
+	// the reply goes the usual way.
+	forged := e.inbound(bad, bytes.Repeat([]byte{0x5a}, 32), true)
+	forged.PathKey = path.LastEphemeralKey
+	e.server.Handle(ctx, forged)
+	require.Nil(t, last().firstHop)
+	e.lastError()
+
+	// A request not over our paths is answered the usual way.
+	plain, _, err := e.manager.CreateOffer(ctx, offers.CreateParams{
+		Description: "plain", NoPaths: true,
+	})
+	require.NoError(t, err)
+	ir, _ = e.request(e.decodeOffer(plain), 1000, nil)
+	e.server.Handle(ctx, e.inbound(ir, nil, true))
+	require.Nil(t, last().firstHop)
+	e.lastInvoice()
+
+	// When the peer can't carry it: a hidden offer's invoice and any
+	// error are dropped, even an error for a request claiming to be for
+	// an offer that names the node; a named offer's invoice goes the
+	// usual way.
+	e.msgr.firstHopErr = errors.New("no route from the first hop")
+	n := len(e.msgr.sent)
+	ir, _ = e.request(hidden, 2000, nil)
+	e.server.Handle(ctx, over(ir, hiddenRec))
+	e.server.Handle(ctx, over(bad, hiddenRec))
+	badNamed, _ := e.request(named, 2000, nil)
+	badNamed.Signature = bad.Signature
+	e.server.Handle(ctx, over(badNamed, hiddenRec))
+	require.Len(t, e.msgr.sent, n)
+	ir, _ = e.request(named, 3000, nil)
+	e.server.Handle(ctx, over(ir, namedRec))
+	require.Len(t, e.msgr.sent, n+1)
+	require.Nil(t, last().firstHop)
+	e.lastInvoice()
+	e.msgr.firstHopErr = nil
+
+	// An invoice that fails after the registry's was made frees it: no
+	// path key to sign the hidden offer's invoice with.
+	ir, _ = e.request(hidden, 4000, nil)
+	msg := over(ir, hiddenRec)
+	msg.PathKey = nil
+	e.server.Handle(ctx, msg)
+	var hash [32]byte
+	hash[0] = byte(len(e.added))
+	require.True(t, e.canceled[hash], "unsent invoice cancelled")
+	require.True(t, e.deleted[hash], "and deleted")
+	fromPeer(last())
+	require.Equal(t, "cannot issue an invoice right now",
+		e.lastError().Message)
 }
 
 // TestRateLimit drops requests over the global and the per-peer limits.
@@ -996,7 +1141,7 @@ func TestReserveHoldsItsPlace(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			release, err := s.reserve(offers.OfferID{1})
+			release, err := s.reserve(offers.OfferID{1}, false)
 			if err == nil {
 				mu.Lock()
 				releases = append(releases, release)
@@ -1007,10 +1152,10 @@ func TestReserveHoldsItsPlace(t *testing.T) {
 	wg.Wait()
 	require.Len(t, releases, 3)
 
-	_, err = s.reserve(offers.OfferID{2})
+	_, err = s.reserve(offers.OfferID{2}, false)
 	require.ErrorIs(t, err, errRateLimited)
 	releases[0]()
-	_, err = s.reserve(offers.OfferID{2})
+	_, err = s.reserve(offers.OfferID{2}, false)
 	require.NoError(t, err, "the place given back is free")
 }
 
@@ -1169,4 +1314,118 @@ func TestServeRefusesRequestWithoutBlake2b(t *testing.T) {
 
 	require.Empty(t, e.added, "an invoice was created for a payer that "+
 		"could not have settled it")
+}
+
+// TestHiddenOfferLimitsApart checks that nothing outside an offer without
+// the node id uses up what its requests are held to: not junk from the same
+// peer that didn't come over its path, not other requests' errors, and not
+// the node's shared rate and payable bounds, before or after a restart.
+func TestHiddenOfferLimitsApart(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	ctx := context.Background()
+	hiddenRec, _, err := e.manager.CreateOffer(ctx, offers.CreateParams{
+		Description: "hidden", NoIssuerID: true,
+	})
+	require.NoError(t, err)
+	hidden := e.decodeOffer(hiddenRec)
+	namedRec, _, err := e.manager.CreateOffer(ctx, offers.CreateParams{
+		Description: "named", NoPaths: true,
+	})
+	require.NoError(t, err)
+	named := e.decodeOffer(namedRec)
+
+	peer, err := btcec.NewPrivateKey()
+	require.NoError(t, err)
+	session, err := btcec.NewPrivateKey()
+	require.NoError(t, err)
+	path, err := sphinx.BuildBlindedPath(session, []*sphinx.HopInfo{
+		{NodePub: peer.PubKey(), PlainText: []byte{1}},
+		{NodePub: e.nodeKey.PubKey(), PlainText: []byte{2}},
+	})
+	require.NoError(t, err)
+	over := func(amt uint64) *onionmsg.Inbound {
+		ir, _ := e.request(hidden, amt, nil)
+		msg := e.inbound(ir, hiddenRec.PathSecret[:], true)
+		msg.PathKey = path.LastEphemeralKey
+
+		return msg
+	}
+	junk := func() *onionmsg.Inbound {
+		ir, _ := e.request(named, 1, nil)
+		ir.Signature = tlv.SomeRecordT(
+			tlv.NewPrimitiveRecord[tlv.TlvType240]([64]byte{1}),
+		)
+
+		return e.inbound(ir, nil, true)
+	}
+
+	cfg := e.server.cfg
+	cfg.Messenger = &fakeMessenger{}
+	cfg.PeerRequestsPerSecond = 0.001
+	cfg.PeerRequestBurst = 4
+	cfg.RequestsPerSecond = 0.001
+	cfg.RequestBurst = 1
+	cfg.OfferRequestsPerSecond = 0.001
+	cfg.OfferRequestBurst = 3
+	cfg.MaxPayableInvoices = 2
+	srv, err := New(cfg)
+	require.NoError(t, err)
+	msgr := cfg.Messenger.(*fakeMessenger)
+	sentTypes := func() []tlv.Type {
+		var types []tlv.Type
+		for _, s := range msgr.sent {
+			types = append(types, s.payload[0].TLVType)
+		}
+		msgr.sent = nil
+
+		return types
+	}
+
+	// Junk from the same peer, not over the path, uses up the peer's
+	// budget and the node's error bound.
+	for i := 0; i < 15; i++ {
+		srv.Handle(ctx, junk())
+	}
+	sentTypes()
+
+	// A named offer uses up the node's rate.
+	ir, _ := e.request(named, 1000, nil)
+	srv.Handle(ctx, e.inbound(ir, nil, true))
+	msg := e.inbound(ir, nil, true)
+	msg.Peer = [33]byte{3, 3}
+	ir2, _ := e.request(named, 1001, nil)
+	msg.InvoiceRequest = ir2
+	srv.Handle(ctx, msg)
+	sentTypes()
+
+	// The hidden offer still answers, and its errors still go out.
+	srv.Handle(ctx, over(1000))
+	require.Equal(t, []tlv.Type{onionmsg.TypeInvoice}, sentTypes())
+	bad := over(1001)
+	bad.InvoiceRequest.Signature = tlv.SomeRecordT(
+		tlv.NewPrimitiveRecord[tlv.TlvType240]([64]byte{1}),
+	)
+	srv.Handle(ctx, bad)
+	require.Equal(t, []tlv.Type{onionmsg.TypeInvoiceError}, sentTypes())
+
+	// Its own payable bound: one more, then refused.
+	srv.Handle(ctx, over(1002))
+	require.Equal(t, []tlv.Type{onionmsg.TypeInvoice}, sentTypes())
+	added := len(e.added)
+	srv.Handle(ctx, over(1003))
+	require.Len(t, e.added, added, "its own bound of two")
+	require.Equal(t, []tlv.Type{onionmsg.TypeInvoiceError}, sentTypes())
+
+	// After a restart the two are counted against it, not the node.
+	cfg.OfferRequestBurst = 10
+	cfg.RequestBurst = 10
+	again, err := New(cfg)
+	require.NoError(t, err)
+	again.loadPayable()
+	again.payableMu.Lock()
+	require.Len(t, again.payable, 1, "the named offer's one invoice")
+	require.Len(t, again.hidden[hiddenRec.ID].payable, 2)
+	again.payableMu.Unlock()
 }

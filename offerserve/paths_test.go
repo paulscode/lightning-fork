@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/lightningnetwork/lnd/fn/v2"
 	"github.com/lightningnetwork/lnd/routing"
 	"github.com/lightningnetwork/lnd/routing/route"
@@ -122,4 +123,46 @@ func TestUnreceivablePeers(t *testing.T) {
 	require.Equal(t, []route.Vertex{offline},
 		UnreceivablePeers(chans, 100_000), "a small amount fits")
 	require.Empty(t, UnreceivablePeers(nil, 1_000_000))
+}
+
+// TestRoutesFrom keeps one route from the peer the request came through, in
+// one real hop, and nothing else.
+func TestRoutesFrom(t *testing.T) {
+	t.Parallel()
+
+	key := func() *btcec.PublicKey {
+		k, err := btcec.NewPrivateKey()
+		require.NoError(t, err)
+
+		return k.PubKey()
+	}
+	via, other, us := key(), key(), key()
+	hop := func(n *btcec.PublicKey, scid uint64) *route.Hop {
+		return &route.Hop{PubKeyBytes: route.NewVertex(n), ChannelID: scid}
+	}
+	fromOther := &route.Route{
+		SourcePubKey: route.NewVertex(other),
+		Hops:         []*route.Hop{hop(us, 1)},
+	}
+	twoHops := &route.Route{
+		SourcePubKey: route.NewVertex(via),
+		Hops:         []*route.Hop{hop(other, 2), hop(us, 3)},
+	}
+	direct := &route.Route{
+		SourcePubKey: route.NewVertex(via),
+		Hops:         []*route.Hop{hop(us, 4)},
+	}
+	direct2 := &route.Route{
+		SourcePubKey: route.NewVertex(via),
+		Hops:         []*route.Hop{hop(us, 5)},
+	}
+
+	got, err := RoutesFrom(
+		[]*route.Route{fromOther, twoHops, direct, direct2}, via,
+	)
+	require.NoError(t, err)
+	require.Equal(t, []*route.Route{direct}, got)
+
+	_, err = RoutesFrom([]*route.Route{fromOther, twoHops}, via)
+	require.ErrorIs(t, err, ErrNoPathFromPeer)
 }
