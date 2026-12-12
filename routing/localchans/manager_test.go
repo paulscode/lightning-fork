@@ -764,11 +764,25 @@ func TestFollowMaxHTLCWithinCapacity(t *testing.T) {
 		[]lnwire.MilliSatoshi{raised}, opening))
 
 	// One held to a capacity a later splice-in grew past is left where
-	// it is: it can't be told apart from a value of the operator's, and
-	// it only advertises less than the channel carries.
+	// it is by a cap's rise, which only moves a value at a cap...
 	require.Equal(t, lnwire.MilliSatoshi(1_500_000_000),
 		follow(1_500_000_000, 2_500_000,
 			[]lnwire.MilliSatoshi{opening, raised}, higher))
+
+	// ...and rises with the capacity when followed from the capacities
+	// the channel outgrew, to the new capacity or the cap if lower.
+	require.Equal(t, lnwire.MilliSatoshi(2_500_000_000),
+		follow(1_500_000_000, 2_500_000,
+			[]lnwire.MilliSatoshi{1_000_000_000, 1_500_000_000},
+			lnwire.MilliSatoshi(1<<62)))
+	require.Equal(t, higher, follow(1_500_000_000, 3_500_000,
+		[]lnwire.MilliSatoshi{1_500_000_000}, higher))
+
+	// A value of the operator's below the capacity it was opened at
+	// isn't one of those, and stays.
+	require.Equal(t, lnwire.MilliSatoshi(700_000_000),
+		follow(700_000_000, 2_500_000,
+			[]lnwire.MilliSatoshi{1_000_000_000}, higher))
 
 	// A withdrawal below the operator's min_htlc leaves the update as it
 	// is rather than send one with min_htlc above max_htlc.
@@ -803,4 +817,41 @@ func TestFollowMaxHTLCWithinCapacity(t *testing.T) {
 	require.Equal(t, lnwire.MilliSatoshi(1_200_000_000),
 		follow(1_200_000_000, 1_500_000,
 			[]lnwire.MilliSatoshi{raised}, opening))
+}
+
+// TestHtlcAmtLimitsSendingCap checks that the max_htlc an update may set keeps
+// to the cap our new HTLCs keep on the channel's connection, where a splice's
+// raised cap doesn't apply to them yet, and is otherwise the channel's.
+func TestHtlcAmtLimitsSendingCap(t *testing.T) {
+	t.Parallel()
+
+	const channelCap = lnwire.MilliSatoshi(1_980_000_000)
+	ch := &channeldb.OpenChannel{
+		LocalChanCfg: channeldb.ChannelConfig{
+			ChannelStateBounds: channeldb.ChannelStateBounds{
+				MaxPendingAmount: channelCap,
+			},
+		},
+	}
+	limit := func(sendCap lnwire.MilliSatoshi,
+		ok bool) lnwire.MilliSatoshi {
+
+		m := Manager{SendingCap: func(*channeldb.OpenChannel) (
+			lnwire.MilliSatoshi, bool) {
+
+			return sendCap, ok
+		}}
+		_, maxAmt, err := m.getHtlcAmtLimits(ch)
+		require.NoError(t, err)
+
+		return maxAmt
+	}
+
+	require.Equal(t, lnwire.MilliSatoshi(990_000_000),
+		limit(990_000_000, true))
+	require.Equal(t, channelCap, limit(3_000_000_000, true))
+	require.Equal(t, channelCap, limit(990_000_000, false))
+	_, maxAmt, err := (&Manager{}).getHtlcAmtLimits(ch)
+	require.NoError(t, err)
+	require.Equal(t, channelCap, maxAmt)
 }

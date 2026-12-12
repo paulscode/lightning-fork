@@ -447,6 +447,10 @@ type server struct {
 	// spliceEdgeMu serialises moving spliced channels' graph edges.
 	spliceEdgeMu sync.Mutex
 
+	// gossipMsgStore holds the gossip messages sent to a peer again when
+	// it reconnects, our announcement_signatures among them.
+	gossipMsgStore discovery.GossipMessageStore
+
 	// chanEventStore tracks the behaviour of channels and their remote peers to
 	// provide insights into their health and performance.
 	chanEventStore *chanfitness.ChannelEventStore
@@ -1338,6 +1342,7 @@ func newServer(ctx context.Context, cfg *Config, listenAddrs []net.Addr,
 	if err != nil {
 		return nil, err
 	}
+	s.gossipMsgStore = gossipMessageStore
 	waitingProofStore, err := channeldb.NewWaitingProofStore(dbs.ChanStateDB)
 	if err != nil {
 		return nil, err
@@ -1451,6 +1456,7 @@ func newServer(ctx context.Context, cfg *Config, listenAddrs []net.Addr,
 
 			return s.graphBuilder.AddEdge(ctx, edge)
 		},
+		SendingCap: s.sendingCap,
 	}
 
 	utxnStore, err := contractcourt.NewNurseryStore(
@@ -6590,6 +6596,27 @@ func requiredRemoteMaxValue(chanAmt btcutil.Amount) lnwire.MilliSatoshi {
 	// bandwidth of the channel, minus our required reserve.
 	reserve := lnwire.NewMSatFromSatoshis(chanAmt / 100)
 	return lnwire.NewMSatFromSatoshis(chanAmt) - reserve
+}
+
+// sendingCap is the max in-flight value our new HTLCs on a channel keep to on
+// its current connection, from its link (htlcswitch's LimitsInForce); false
+// when it has no link.
+func (s *server) sendingCap(ch *channeldb.OpenChannel) (lnwire.MilliSatoshi,
+	bool) {
+
+	link, err := s.htlcSwitch.GetLink(
+		lnwire.NewChanIDFromOutPoint(ch.FundingOutpoint),
+	)
+	if err != nil {
+		return 0, false
+	}
+	l, ok := link.(limitsInForce)
+	if !ok {
+		return 0, false
+	}
+	_, _, sendCap := l.LimitsInForce()
+
+	return sendCap, true
 }
 
 // spliceCapRaised brings a channel's channel_update htlc_maximum_msat that is

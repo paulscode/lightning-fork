@@ -55,6 +55,13 @@ type Manager struct {
 	// AddEdge is used to add edge/channel to the topology of the router.
 	AddEdge func(ctx context.Context, edge *models.ChannelEdgeInfo) error
 
+	// SendingCap, if set, is the max in-flight value our new HTLCs on a
+	// channel keep to on its current connection, where a splice's raised
+	// cap doesn't apply to them yet (bolts#20's sending cap); ok is false
+	// when the channel has no link. A max_htlc above it would advertise
+	// more than we send.
+	SendingCap func(ch *channeldb.OpenChannel) (lnwire.MilliSatoshi, bool)
+
 	// policyUpdateLock ensures that the database and the link do not fall
 	// out of sync if there are concurrent fee update calls. Without it,
 	// there is a chance that policy A updates the database, then policy B
@@ -500,6 +507,13 @@ func (r *Manager) getHtlcAmtLimits(ch *channeldb.OpenChannel) (
 
 	case found && rec.InForceTheirCap != 0:
 		maxAmt = rec.InForceTheirCap
+	}
+
+	// On the connection a cap rose at, our HTLCs keep the earlier one.
+	if r.SendingCap != nil {
+		if sendCap, ok := r.SendingCap(ch); ok && sendCap < maxAmt {
+			maxAmt = sendCap
+		}
 	}
 
 	return ch.LocalChanCfg.MinHTLC, maxAmt, nil

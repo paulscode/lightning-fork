@@ -578,7 +578,14 @@ next splice to the usual one for the new size.
   after, when the splice locks as the two reconnect), and a
   `channel_update` whose `max_htlc` was the earlier limit is sent again with
   the new one. A `max_htlc` you set to something else stays as you set it,
-  and `lncli updatechanpolicy` can now set it up to the new limit.
+  and `lncli updatechanpolicy` can now set it up to the new limit (on the
+  connection the limit rises at, only up to the earlier one).
+- A `max_htlc` held to the channel's capacity rather than to the peer's
+  limit, as with a Core Lightning peer, whose limit is above the capacity,
+  rises with the capacity after a splice-in, from the connection after the
+  splice locks, so the channel's own payments can use the new size in one
+  HTLC. It goes no higher than the limit this node's HTLCs keep to.
+  Channels spliced before this release follow at their next connection.
 - If the peer stops applying the values (it goes back to an earlier
   release, or turns splicing off), this node's new HTLCs keep to the
   opening's limit again, while the ones already in flight stay valid, and

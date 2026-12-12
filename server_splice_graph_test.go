@@ -9,6 +9,7 @@ import (
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/lightningnetwork/lnd/channeldb"
+	"github.com/lightningnetwork/lnd/discovery"
 	graphdb "github.com/lightningnetwork/lnd/graph/db"
 	"github.com/lightningnetwork/lnd/graph/db/models"
 	"github.com/lightningnetwork/lnd/keychain"
@@ -357,4 +358,83 @@ func TestMoveSpliceEdgeAfterCrash(t *testing.T) {
 		t.Context(), &state.FundingOutpoint,
 	)
 	require.ErrorIs(t, err, graphdb.ErrEdgeNotFound)
+}
+
+// TestDropStaleSpliceProofs checks that once a splice moved a channel, our
+// announcement_signatures and channel_update stored for its earlier short
+// channel ids are dropped, so the peer's next reconnection doesn't get them, while those for
+// its current one and for other channels stay.
+func TestDropStaleSpliceProofs(t *testing.T) {
+	t.Parallel()
+
+	alice, _, err := lnwallet.CreateTestChannels(
+		t, channeldb.SingleFunderTweaklessBit,
+	)
+	require.NoError(t, err)
+	state := alice.State()
+
+	store, err := discovery.NewMessageStore(
+		channeldb.OpenForTesting(t, t.TempDir()),
+	)
+	require.NoError(t, err)
+	var peer [33]byte
+	copy(peer[:], state.IdentityPub.SerializeCompressed())
+
+	sigs := func(scid lnwire.ShortChannelID) *lnwire.AnnounceSignatures1 {
+		return &lnwire.AnnounceSignatures1{
+			ChannelID:       lnwire.NewChanIDFromOutPoint(state.FundingOutpoint),
+			ShortChannelID:  scid,
+			ExtraOpaqueData: make([]byte, 0),
+		}
+	}
+	update := func(scid lnwire.ShortChannelID) *lnwire.ChannelUpdate1 {
+		return &lnwire.ChannelUpdate1{
+			ShortChannelID:  scid,
+			ExtraOpaqueData: make([]byte, 0),
+		}
+	}
+	// scids lists what is stored, by kind and scid.
+	scids := func() []string {
+		msgs, err := store.MessagesForPeer(peer)
+		require.NoError(t, err)
+		var out []string
+		for _, m := range msgs {
+			switch m := m.(type) {
+			case *lnwire.AnnounceSignatures1:
+				out = append(out, "sigs "+m.ShortChannelID.String())
+			case *lnwire.ChannelUpdate1:
+				out = append(out, "upd "+m.ShortChannelID.String())
+			}
+		}
+
+		return out
+	}
+	both := func(scid lnwire.ShortChannelID) []string {
+		return []string{"sigs " + scid.String(), "upd " + scid.String()}
+	}
+	opening := state.ShortChanID()
+	other := lnwire.ShortChannelID{BlockHeight: 42, TxIndex: 7}
+	add := func(scid lnwire.ShortChannelID) {
+		require.NoError(t, store.AddMessage(sigs(scid), peer))
+		require.NoError(t, store.AddMessage(update(scid), peer))
+	}
+	add(opening)
+	add(other)
+
+	// Not spliced: nothing dropped.
+	dropStaleSpliceProofs(store, state)
+	require.ElementsMatch(t, append(both(opening), both(other)...),
+		scids())
+
+	// Spliced twice: the opening's and the first splice's go.
+	first := testSpliceLock(t, 0x71, 1_500_000, 900_000)
+	require.NoError(t, state.LockSplice(first))
+	add(first.Funding.Scid)
+	second := testSpliceLock(t, 0x72, 2_000_000, 900_100)
+	require.NoError(t, state.LockSplice(second))
+	add(second.Funding.Scid)
+
+	dropStaleSpliceProofs(store, state)
+	require.ElementsMatch(t,
+		append(both(other), both(second.Funding.Scid)...), scids())
 }

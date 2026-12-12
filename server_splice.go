@@ -16,6 +16,7 @@ import (
 	"github.com/lightningnetwork/lnd/chainntnfs"
 	"github.com/lightningnetwork/lnd/channeldb"
 	"github.com/lightningnetwork/lnd/channelnotifier"
+	"github.com/lightningnetwork/lnd/discovery"
 	graphdb "github.com/lightningnetwork/lnd/graph/db"
 	"github.com/lightningnetwork/lnd/graph/db/models"
 	"github.com/lightningnetwork/lnd/lnwallet"
@@ -625,10 +626,80 @@ func (s *server) moveSpliceEdge(ch *channeldb.OpenChannel) error {
 	var ourKey route.Vertex
 	copy(ourKey[:], s.identityECDH.PubKey().SerializeCompressed())
 
-	return moveSpliceEdge(
+	err := moveSpliceEdge(
 		context.TODO(), s.v1Graph, ourKey, s.fundingMgr.AnnounceSplice,
 		ch,
 	)
+	if err != nil {
+		return err
+	}
+	if s.gossipMsgStore != nil {
+		dropStaleSpliceProofs(s.gossipMsgStore, ch)
+	}
+
+	return nil
+}
+
+// dropStaleSpliceProofs removes the announcement_signatures and
+// channel_update stored for a channel's short channel ids from before its
+// splices, ours for its peer. Stored ones are sent again as the peer
+// reconnects, at least once before they are found stale, and the first
+// reconnection after a splice locked would carry them for the scid the
+// channel no longer has: the Core Lightning port has refused such an
+// announcement_signatures as invalid, dropping the connection
+// (privkeyio/lightning#117).
+func dropStaleSpliceProofs(store discovery.GossipMessageStore,
+	ch *channeldb.OpenChannel) {
+
+	current := ch.CurrentShortChanID()
+	if current == ch.ShortChanID() {
+		return
+	}
+	stale := map[lnwire.ShortChannelID]bool{ch.ShortChanID(): true}
+	prevs, err := ch.PreviousFundings()
+	if err != nil {
+		srvrLog.Errorf("ChannelPoint(%v): unable to read its previous "+
+			"fundings: %v", ch.FundingOutpoint, err)
+	}
+	for _, p := range prevs {
+		if p.Scid != (lnwire.ShortChannelID{}) && p.Scid != current {
+			stale[p.Scid] = true
+		}
+	}
+
+	var peer [33]byte
+	copy(peer[:], ch.IdentityPub.SerializeCompressed())
+	msgs, err := store.MessagesForPeer(peer)
+	if err != nil {
+		srvrLog.Errorf("ChannelPoint(%v): unable to read the gossip "+
+			"stored for its peer: %v", ch.FundingOutpoint, err)
+
+		return
+	}
+	for _, msg := range msgs {
+		var scid lnwire.ShortChannelID
+		switch m := msg.(type) {
+		case *lnwire.AnnounceSignatures1:
+			scid = m.ShortChannelID
+		case *lnwire.ChannelUpdate1:
+			scid = m.ShortChannelID
+		default:
+			continue
+		}
+		if !stale[scid] {
+			continue
+		}
+		if err := store.DeleteMessage(msg, peer); err != nil {
+			srvrLog.Errorf("ChannelPoint(%v): unable to drop the "+
+				"%v for %v: %v", ch.FundingOutpoint,
+				msg.MsgType(), scid, err)
+
+			continue
+		}
+		srvrLog.Debugf("ChannelPoint(%v): dropped the %v stored for "+
+			"%v, which a splice replaced with %v",
+			ch.FundingOutpoint, msg.MsgType(), scid, current)
+	}
 }
 
 // spliceEdgeGraph is the graph as moving a spliced channel's edge uses it.

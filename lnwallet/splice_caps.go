@@ -2,6 +2,7 @@ package lnwallet
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
@@ -16,8 +17,9 @@ import (
 // to with this peer (Theirs), the latter as of the channel's last connection
 // (TheirsBefore) and at its opening (Opening), the one our new HTLCs keep on
 // this connection if lower (Floor, zero for none), the cap our
-// channel_update's max_htlc was last raised to (Advertised, zero for none), and
-// whether the peer applies the caps (PeerApplies).
+// channel_update's max_htlc was last raised to (Advertised, zero for none),
+// whether the peer applies the caps (PeerApplies), and the capacities of the
+// fundings the channel's splices left, below its current one (Outgrown).
 type SpliceCaps struct {
 	Ours         lnwire.MilliSatoshi
 	Theirs       lnwire.MilliSatoshi
@@ -26,6 +28,16 @@ type SpliceCaps struct {
 	Floor        lnwire.MilliSatoshi
 	Advertised   lnwire.MilliSatoshi
 	PeerApplies  bool
+	Outgrown     []lnwire.MilliSatoshi
+}
+
+// FollowCapacity says a channel_update held to the capacity of a funding the
+// channel has since outgrown (Outgrown) should rise with the capacity, up to
+// the cap our new HTLCs go up to (Theirs): a peer whose cap is above the
+// channel's capacity, as the Core Lightning port's is, never raises it, so
+// nothing else would. Not while a floor holds our HTLCs lower.
+func (c SpliceCaps) FollowCapacity() bool {
+	return c.Floor == 0 && len(c.Outgrown) > 0
 }
 
 // Raised says the cap our new HTLCs may go up to rose at this connection.
@@ -160,6 +172,7 @@ func (lc *LightningChannel) ApplySpliceCaps(peerApplies bool) SpliceCaps {
 		Opening:     opening.OpeningTheirs,
 		Advertised:  rec.AdvertisedTheirCap,
 		PeerApplies: peerApplies,
+		Outgrown:    lc.outgrownCapacities(),
 	}
 
 	// Our new HTLCs: at most the peer's cap for them, which the config
@@ -184,6 +197,30 @@ func (lc *LightningChannel) ApplySpliceCaps(peerApplies bool) SpliceCaps {
 	}
 
 	return caps
+}
+
+// outgrownCapacities are the capacities, in msat, of the fundings the channel
+// left in its splices that are below its current capacity: those a
+// channel_update's max_htlc may still be held to after a splice-in. Called
+// with the channel's lock held.
+func (lc *LightningChannel) outgrownCapacities() []lnwire.MilliSatoshi {
+	prevs, err := lc.channelState.PreviousFundings()
+	if err != nil {
+		lc.log.Errorf("unable to read previous fundings: %v", err)
+
+		return nil
+	}
+
+	current := lnwire.NewMSatFromSatoshis(lc.channelState.Capacity)
+	var out []lnwire.MilliSatoshi
+	for _, p := range prevs {
+		c := lnwire.NewMSatFromSatoshis(p.Capacity)
+		if c < current && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+
+	return out
 }
 
 // appliedCaps are the caps applied at a connection, to be recorded as the

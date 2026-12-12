@@ -6981,8 +6981,9 @@ func (p *Brontide) ChanHasRbfCoopCloser(chanPoint wire.OutPoint) bool {
 // this connection (lnwallet.LightningChannel.ApplySpliceCaps), and returns
 // what lets a channel_update follow them (Config.SpliceCapRaised), to call
 // once the channel's link is in the switch, so the link takes the new policy:
-// up to a raised cap once our HTLCs may go up to it, or back to the opening
-// cap from one we raised it to, with a peer that stopped applying the caps.
+// up to a raised cap once our HTLCs may go up to it, back to the opening
+// cap from one we raised it to, with a peer that stopped applying the caps,
+// or up with the capacity from one a splice-in outgrew.
 // Tried at each such connection until the channel's edge was found once for
 // that cap. chanPoint is the channel's current funding output, which its
 // graph edge goes by.
@@ -7012,6 +7013,13 @@ func (p *Brontide) applySpliceCaps(lnChan *lnwallet.LightningChannel,
 				caps.Opening, func() {
 					lnChan.RecordAdvertisedCap(0)
 				})
+		}
+
+	// Held to a capacity the channel outgrew: nothing to record, as
+	// following it again changes nothing.
+	case caps.FollowCapacity():
+		return func() {
+			follow(chanPoint, caps.Outgrown, caps.Theirs, func() {})
 		}
 	}
 
