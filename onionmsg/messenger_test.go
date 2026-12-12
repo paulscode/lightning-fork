@@ -1503,3 +1503,94 @@ func TestFirstHopPublicView(t *testing.T) {
 	require.Equal(t, [][33]byte{far.id()}, d.hops)
 	require.Equal(t, us.id(), d.from)
 }
+
+// TestFirstHopMixedChannels covers an announced node with one unannounced
+// channel: routes over its announced channels are used, the unannounced one
+// is not.
+func TestFirstHopMixedChannels(t *testing.T) {
+	t.Parallel()
+
+	nw := newNetwork(t)
+	us, in, pub, priv := nw.newNode(), nw.newNode(), nw.newNode(),
+		nw.newNode()
+	ctx := context.Background()
+	pb, _ := nw.messenger(pub)
+	toPub, err := pb.BuildReplyPath(ctx, []byte{0xc1})
+	require.NoError(t, err)
+	pv, _ := nw.messenger(priv)
+	toPriv, err := pv.BuildReplyPath(ctx, []byte{0xc2})
+	require.NoError(t, err)
+
+	nw.peer(us, in, true)
+	nw.peer(us, pub, true)
+	nw.peer(us, priv, true)
+	nw.unannounce(us, priv)
+	s, _ := nw.messenger(us)
+
+	err = s.Send(ctx, Destination{Path: toPub},
+		payload(TypeInvoice, []byte{1}), nil, FirstHop(in.pub()))
+	require.NoError(t, err)
+	d := nw.route()
+	require.Equal(t, [][33]byte{pub.id()}, d.hops)
+	require.Equal(t, us.id(), d.from)
+
+	err = s.Send(ctx, Destination{Path: toPriv},
+		payload(TypeInvoice, []byte{2}), nil, FirstHop(in.pub()))
+	require.ErrorIs(t, err, ErrUnreachable)
+}
+
+// TestDelayedSendsWait checks that a send cut short here, with every place
+// for delayed sends taken, waits for one rather than being dropped.
+func TestDelayedSendsWait(t *testing.T) {
+	t.Parallel()
+
+	nw := newNetwork(t)
+	us, in, leaf := nw.newNode(), nw.newNode(), nw.newNode()
+	ctx := context.Background()
+	l, _ := nw.messenger(leaf)
+	toLeaf, err := l.BuildReplyPath(ctx, []byte{0xd1})
+	require.NoError(t, err)
+	nw.peer(us, in, true)
+	nw.peer(us, leaf, true)
+
+	release := make(chan struct{})
+	s, _ := nw.messenger(us, func(c *Config) {
+		c.SkipDelay = func(ctx context.Context, _ int) error {
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	})
+	for i := 0; i < maxDelayedSends; i++ {
+		err := s.Send(ctx, Destination{Path: toLeaf},
+			payload(TypeInvoice, []byte{byte(i)}), nil,
+			FirstHop(in.pub()))
+		require.NoError(t, err)
+	}
+
+	// One more waits, and gives up with its context.
+	short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	err = s.Send(short, Destination{Path: toLeaf},
+		payload(TypeInvoice, []byte{0xff}), nil, FirstHop(in.pub()))
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	// Once the others go, it gets a place.
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Send(ctx, Destination{Path: toLeaf},
+			payload(TypeInvoice, []byte{0xfe}), nil,
+			FirstHop(in.pub()))
+	}()
+	close(release)
+	require.NoError(t, <-done)
+	require.Eventually(t, func() bool {
+		nw.mu.Lock()
+		defer nw.mu.Unlock()
+
+		return len(nw.sent) == maxDelayedSends+1
+	}, 5*time.Second, 5*time.Millisecond)
+}

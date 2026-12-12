@@ -870,15 +870,19 @@ func (m *Messenger) Send(ctx context.Context, dest Destination,
 	// went the whole way, which a recipient timing replies could see.
 	// Wait roughly what the skipped transmissions would have taken. This
 	// blurs the difference; it can't remove it. The wait happens apart
-	// from the caller, so that it holds none of the message handlers,
-	// and only so many sends may wait at once.
+	// from the caller, so that it holds none of the message handlers.
+	// Only so many sends may wait at once; one more waits for a place
+	// rather than being dropped, since a drop that happens only when the
+	// route was cut short here would show that it was.
 	if s.skipped > 0 {
 		select {
 		case m.delayed <- struct{}{}:
-		default:
-			return fmt.Errorf("%w: too many delayed sends",
-				ErrUnreachable)
+		case <-ctx.Done():
+			return ctx.Err()
 		}
+		m.mu.Lock()
+		quit := m.quit
+		m.mu.Unlock()
 		skipped, pathKey := s.skipped, full.BlindingPoint
 		go func() {
 			defer func() { <-m.delayed }()
@@ -887,6 +891,13 @@ func (m *Messenger) Send(ctx context.Context, dest Destination,
 				context.Background(), delayedSendTimeout,
 			)
 			defer cancel()
+			go func() {
+				select {
+				case <-quit:
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
 			if err := m.cfg.SkipDelay(ctx, skipped); err != nil {
 				return
 			}
