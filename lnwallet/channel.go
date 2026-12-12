@@ -9819,7 +9819,7 @@ func (lc *LightningChannel) availableCommitmentBalanceOn(view *HtlcView,
 	// We can never spend from the channel reserve, so we'll subtract it
 	// from our available balance, or the floor our updates keep on this
 	// connection if higher (spliceFloor).
-	reserve := lc.channelState.LocalChanCfg.ChanReserve
+	reserve, theirFundingReserve := lc.fundingReserves(funding)
 	fundingTxid := funding.txIn.PreviousOutPoint.Hash
 	if fundingTxid == (chainhash.Hash{}) {
 		fundingTxid = lc.channelState.CurrentFundingOutpoint().Hash
@@ -9881,9 +9881,7 @@ func (lc *LightningChannel) availableCommitmentBalanceOn(view *HtlcView,
 	// If we're not the initiator, we must check whether the remote has
 	// enough balance to pay for the fee of our HTLC. We'll start by also
 	// subtracting our counterparty's reserve from their balance.
-	theirReserve := lnwire.NewMSatFromSatoshis(
-		lc.channelState.RemoteChanCfg.ChanReserve,
-	)
+	theirReserve := lnwire.NewMSatFromSatoshis(theirFundingReserve)
 	if theirReserve <= theirBalance {
 		theirBalance -= theirReserve
 	} else {

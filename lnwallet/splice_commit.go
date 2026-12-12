@@ -121,6 +121,26 @@ func (f commitFunding) applyDeltas(ours,
 	return ours, theirs, nil
 }
 
+// fundingReserves are the channel reserves, ours and the peer's, a
+// commitment on a funding is held to (prototype: per-funding reserves). A
+// pending splice's commitments are held to the splice's own reserve, 1% of
+// its capacity or the opener's dust limit, from negotiation on; the current
+// funding's to the channel's.
+func (lc *LightningChannel) fundingReserves(f commitFunding) (btcutil.Amount,
+	btcutil.Amount) {
+
+	txid := f.txIn.PreviousOutPoint.Hash
+	if txid == (chainhash.Hash{}) ||
+		txid == lc.channelState.CurrentFundingOutpoint().Hash {
+
+		return lc.channelState.LocalChanCfg.ChanReserve,
+			lc.channelState.RemoteChanCfg.ChanReserve
+	}
+	r := lc.spliceReserveFor(f.capacity)
+
+	return r, r
+}
+
 // currentCommitFunding returns the channel's current funding output.
 func (lc *LightningChannel) currentCommitFunding() commitFunding {
 	return commitFunding{
@@ -1080,15 +1100,11 @@ func (lc *LightningChannel) checkPendingFundingBalances(ours,
 	commitWeight lntypes.WeightUnit, feePerKw chainfee.SatPerKWeight,
 	buffer BufferType, lenience reserveLenience, ourAdd bool) error {
 
-	ourReserve := lnwire.NewMSatFromSatoshis(
-		lc.channelState.LocalChanCfg.ChanReserve,
-	)
-	theirReserve := lnwire.NewMSatFromSatoshis(
-		lc.channelState.RemoteChanCfg.ChanReserve,
-	)
-
 	for _, p := range lc.pendingFundings {
 		f := p.commitFunding()
+		localRes, remoteRes := lc.fundingReserves(f)
+		ourReserve := lnwire.NewMSatFromSatoshis(localRes)
+		theirReserve := lnwire.NewMSatFromSatoshis(remoteRes)
 		ob, tb, err := f.applyDeltas(ours, theirs)
 		if err != nil {
 			return fmt.Errorf("%w: splice %v: %w", ErrSpliceReserve,
@@ -1127,8 +1143,7 @@ func (lc *LightningChannel) checkPendingFundingBalances(ours,
 		// The splice reserves owed leniency apply here as on the
 		// current funding.
 		ourOK, theirOK := reservesAllow(ob, oi, tb, ti,
-			lc.channelState.LocalChanCfg.ChanReserve,
-			lc.channelState.RemoteChanCfg.ChanReserve)
+			localRes, remoteRes)
 		if (!ourOK || !theirOK) &&
 			lc.spliceLenientAllows(lenience, ob, oi, tb, ti) {
 
@@ -1293,6 +1308,29 @@ func (lc *LightningChannel) LockPendingFunding(txid chainhash.Hash,
 	}
 	lc.pendingFundings = nil
 	lc.Capacity = p.Capacity
+
+	// Prototype (per-funding reserves): the commitments left are the
+	// splice's, held to its reserve since negotiation, so the channel
+	// takes it up at once, and records it as the one in force so the
+	// next connection sees no change.
+	r := lc.spliceReserveFor(p.Capacity)
+	lc.channelState.SetChanReserves(r, r)
+	lc.spliceFloor = nil
+	err = lc.channelState.UpdateSpliceReserves(
+		func(rec *channeldb.SpliceReserves) bool {
+			if rec.InForceLocal == r && rec.InForceRemote == r {
+				return false
+			}
+			rec.InForceLocal, rec.InForceRemote = r, r
+
+			return true
+		},
+	)
+	if err != nil {
+		lc.log.Errorf("unable to record splice reserves: %v", err)
+	}
+	lc.log.Infof("splice reserves: %v each side from the lock of %v "+
+		"(per-funding prototype)", r, txid)
 
 	return lc.createSignDesc()
 }
@@ -2042,8 +2080,9 @@ func (lc *LightningChannel) ApplyReestablishReserves(ours,
 		return nil, false
 	}
 
-	// A lock completing at this exchange.
-	if ours.IsSome() && theirs.IsSome() &&
+	// A lock completing at this exchange. Prototype (per-funding
+	// reserves): no floor, the lock takes up the splice's reserve itself.
+	if false && ours.IsSome() && theirs.IsSome() &&
 		ours.UnsafeFromSome() == theirs.UnsafeFromSome() {
 
 		txid := ours.UnsafeFromSome()
