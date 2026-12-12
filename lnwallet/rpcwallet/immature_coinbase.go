@@ -36,3 +36,17 @@ func (r *RPCKeyRing) ImmatureCoinbaseOutputs() ([]*lnwallet.Utxo, error) {
 
 	return w.ImmatureCoinbaseOutputs()
 }
+
+// CoinbaseMaturity forwards to the watch-only wallet; see
+// btcwallet.BtcWallet.CoinbaseMaturity.
+func (r *RPCKeyRing) CoinbaseMaturity(height int32) int32 {
+	type maturer interface {
+		CoinbaseMaturity(height int32) int32
+	}
+
+	if w, ok := r.WalletController.(maturer); ok {
+		return w.CoinbaseMaturity(height)
+	}
+
+	return r.netParams.RelayCoinbaseMaturityAt(height)
+}

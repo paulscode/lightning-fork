@@ -1249,7 +1249,15 @@ func (r *rpcServer) ListUnspent(ctx context.Context,
 			if err != nil {
 				return nil, err
 			}
-			utxos = append(utxos, immature...)
+
+			// Within the same confirmation range as the rest.
+			for _, u := range immature {
+				if u.Confirmations >= int64(minConfs) &&
+					u.Confirmations <= int64(maxConfs) {
+
+					utxos = append(utxos, u)
+				}
+			}
 		}
 	}
 

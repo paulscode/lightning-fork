@@ -43,6 +43,13 @@ func coinbaseMaturityOf(w interface{},
 	}
 }
 
+// CoinbaseMaturity returns how deep a coinbase mined at height must be before
+// the wallet spends it, as the wallet itself decides: the funding manager asks
+// it for a channel whose funding output is a coinbase.
+func (b *BtcWallet) CoinbaseMaturity(height int32) int32 {
+	return coinbaseMaturityOf(b.wallet, b.netParams)(height)
+}
+
 // wtxmgrNamespace is the bucket btcwallet keeps its transaction store under.
 // btcwallet does not export it; it has not changed since the store existed.
 var wtxmgrNamespace = []byte("wtxmgr")

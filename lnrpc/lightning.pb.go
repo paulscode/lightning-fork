@@ -3908,8 +3908,8 @@ type ListUnspentRequest struct {
 	// Also list the wallet's coinbase outputs that are not yet deep enough
 	// to be spent, marked immature_coinbase, after the spendable ones. They
 	// are left out otherwise, as every listed output is taken to be
-	// spendable. They are listed whatever min_confs and max_confs say. It
-	// can't be combined with an account.
+	// spendable. min_confs and max_confs apply to them too. It can't be
+	// combined with an account.
 	IncludeImmature bool `protobuf:"varint,1001,opt,name=include_immature,json=includeImmature,proto3" json:"include_immature,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
