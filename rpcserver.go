@@ -1205,6 +1205,15 @@ func (r *rpcServer) sendCoinsOnChain(paymentMap map[string]int64,
 func (r *rpcServer) ListUnspent(ctx context.Context,
 	in *lnrpc.ListUnspentRequest) (*lnrpc.ListUnspentResponse, error) {
 
+	// Maturing coins are listed for the whole wallet only, as their
+	// total in WalletBalance is; with an account they would be left out
+	// without a word.
+	if in.IncludeImmature && in.Account != "" {
+		return nil, status.Error(codes.InvalidArgument,
+			"include_immature lists the whole wallet's maturing "+
+				"coins and can't be combined with an account")
+	}
+
 	// Validate the confirmation arguments.
 	minConfs, maxConfs, err := lnrpc.ParseConfs(in.MinConfs, in.MaxConfs)
 	if err != nil {
@@ -1226,6 +1235,30 @@ func (r *rpcServer) ListUnspent(ctx context.Context,
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	// Mined coins still maturing, when asked for. The wallet leaves them
+	// out above, and nothing else lists them one by one.
+	if in.IncludeImmature {
+		type immatureLister interface {
+			ImmatureCoinbaseOutputs() ([]*lnwallet.Utxo, error)
+		}
+		walletCtrl := r.server.cc.Wallet.WalletController
+		if lister, ok := walletCtrl.(immatureLister); ok {
+			immature, err := lister.ImmatureCoinbaseOutputs()
+			if err != nil {
+				return nil, err
+			}
+
+			// Within the same confirmation range as the rest.
+			for _, u := range immature {
+				if u.Confirmations >= int64(minConfs) &&
+					u.Confirmations <= int64(maxConfs) {
+
+					utxos = append(utxos, u)
+				}
+			}
+		}
 	}
 
 	rpcUtxos, err := lnrpc.MarshalUtxos(utxos, r.cfg.ActiveNetParams.Params)

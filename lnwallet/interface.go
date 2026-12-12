@@ -131,6 +131,15 @@ type Utxo struct {
 	PkScript      []byte
 	wire.OutPoint
 	PrevTx *wire.MsgTx
+
+	// ImmatureCoinbase marks a coinbase output not yet deep enough for a
+	// spend of it to relay. The wallet never selects one; it is listed
+	// only when asked for.
+	ImmatureCoinbase bool
+
+	// SpendableHeight is, for an immature coinbase output, the first block
+	// a transaction spending it can be mined in. Zero otherwise.
+	SpendableHeight int32
 }
 
 // OutputDetail contains additional information on a destination address.
@@ -200,6 +209,16 @@ type TransactionDetail struct {
 
 	// PreviousOutpoints are the inputs for a transaction.
 	PreviousOutpoints []PreviousOutPoint
+
+	// Coinbase is true for a block's coinbase transaction, such as one
+	// paying a miner's reward to this wallet.
+	Coinbase bool
+
+	// SpendableHeight is, for a confirmed coinbase, the first block a
+	// transaction spending its outputs can be mined in: until the chain is
+	// one block short of it, a spend would not relay and the wallet does
+	// not offer the outputs. Zero otherwise.
+	SpendableHeight int32
 }
 
 // TransactionSubscription is an interface which describes an object capable of

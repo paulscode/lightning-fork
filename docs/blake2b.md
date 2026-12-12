@@ -482,8 +482,18 @@ for one from it, not 100. Coin selection happens inside
 against one `chainParams.CoinbaseMaturity`. One number cannot hold both depths,
 so lnd builds against a btcwallet fork
 ([paulscode/btcwallet-blake2b](https://github.com/paulscode/btcwallet-blake2b),
-`wallet/coinbase_maturity.go`) that asks `RelayCoinbaseMaturityAt` for each
-coinbase's own height, and leaves `CoinbaseMaturity` at 100.
+`wallet/coinbase_maturity.go`) where every spendability decision asks
+`Wallet.CoinbaseMaturity`, the depth for each coinbase's own height from
+btcd-blake2b's `RelayCoinbaseMaturityWithEnd`, and leaves `CoinbaseMaturity`
+at 100. lnd asks the same method for the transaction list, the maturing
+coins and a coinbase-funded channel.
+
+Once RDTS has expired, a coinbase mined from the first block whose parent's
+median time past reached 2027-09-01 needs 100 blocks again, as in Knots. The
+wallet finds that block itself, by the same binary search Knots does over the
+chain backend's headers, once a new block's time comes within two hours of the
+expiry; until it has, and after a reorg until it finds it again, every
+coinbase keeps the long depth, so a coin is never offered early.
 
 Every path that selects coins follows: `SendOutputs`, `CreateSimpleTx`,
 `FundPsbt`, `ListUnspentWitness`, and so channel opens funded from the node
@@ -491,6 +501,14 @@ wallet. Until then the coin is in none of the wallet's spendable balances,
 the same as a coinbase younger than 100 blocks anywhere else;
 `lncli walletbalance` reports it as `immature_coinbase_balance`, and it becomes
 spendable at the relay depth, when it counts in the wallet's balances again.
+
+To see when: in `lncli listchaintxns` a block's reward is marked `coinbase`,
+with `spendable_height`, the first block a spend of it can be mined in. The
+wallet offers it once the chain is one block short of that. `lncli listunspent
+--include_immature` lists the rewards still maturing, marked
+`immature_coinbase` with the same `spendable_height`, after the spendable
+coins; without the flag they are left out, as callers take every listed coin
+to be spendable.
 
 Releases up to `0.21.3-beta-blake2b.12` offered such a coin after 100
 confirmations, and releases up to `0.21.4-beta-blake2b.21.2` after 6480 for

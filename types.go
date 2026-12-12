@@ -51,6 +51,11 @@ type Utxo struct {
 	PkScript      string            `json:"pk_script"`
 	OutPoint      OutPoint          `json:"outpoint"`
 	Confirmations int64             `json:"confirmations"`
+
+	// Only for mined coins still maturing (listunspent
+	// --include_immature), so other output is unchanged.
+	ImmatureCoinbase bool  `json:"immature_coinbase,omitempty"`
+	SpendableHeight  int32 `json:"spendable_height,omitempty"`
 }
 
 // NewUtxoFromProto creates a display Utxo from the Utxo proto. This filters out
@@ -64,6 +69,9 @@ func NewUtxoFromProto(utxo *lnrpc.Utxo) *Utxo {
 		PkScript:      utxo.PkScript,
 		OutPoint:      NewOutPointFromProto(utxo.Outpoint),
 		Confirmations: utxo.Confirmations,
+
+		ImmatureCoinbase: utxo.ImmatureCoinbase,
+		SpendableHeight:  utxo.SpendableHeight,
 	}
 }
 

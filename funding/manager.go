@@ -1409,10 +1409,21 @@ func (f *Manager) advancePendingChannelState(channel *channeldb.OpenChannel,
 		// two would leave us unable to close it on time. The depth
 		// depends on where the coinbase was mined, which for a funding
 		// output that is the coinbase is the funding height.
+		//
+		// The wallet's answer when it has one, which knows where the
+		// long maturity ended once RDTS has expired; the fixed rule
+		// otherwise, which never answers shallower.
 		fundingHeight := confChannel.shortChanID.BlockHeight
 		maturity := f.cfg.Wallet.Cfg.NetParams.RelayCoinbaseMaturityAt(
 			int32(fundingHeight),
 		)
+		type coinbaseMaturer interface {
+			CoinbaseMaturity(height int32) int32
+		}
+		walletCtrl := f.cfg.Wallet.WalletController
+		if w, ok := walletCtrl.(coinbaseMaturer); ok {
+			maturity = w.CoinbaseMaturity(int32(fundingHeight))
+		}
 		numCoinbaseConfs := uint32(maturity)
 
 		if uint32(channel.NumConfsRequired) > numCoinbaseConfs {

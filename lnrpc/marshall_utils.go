@@ -122,11 +122,13 @@ func MarshalUtxos(utxos []*lnwallet.Utxo, activeNetParams *chaincfg.Params) (
 		outpoint := MarshalOutPoint(&utxo.OutPoint)
 
 		utxoResp := Utxo{
-			AddressType:   addrType,
-			AmountSat:     int64(utxo.Value),
-			PkScript:      hex.EncodeToString(utxo.PkScript),
-			Outpoint:      outpoint,
-			Confirmations: utxo.Confirmations,
+			AddressType:      addrType,
+			AmountSat:        int64(utxo.Value),
+			PkScript:         hex.EncodeToString(utxo.PkScript),
+			Outpoint:         outpoint,
+			Confirmations:    utxo.Confirmations,
+			ImmatureCoinbase: utxo.ImmatureCoinbase,
+			SpendableHeight:  utxo.SpendableHeight,
 		}
 
 		// Finally, we'll attempt to extract the raw address from the

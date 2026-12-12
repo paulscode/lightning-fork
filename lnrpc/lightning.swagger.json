@@ -3031,6 +3031,13 @@
             "in": "query",
             "required": false,
             "type": "string"
+          },
+          {
+            "name": "include_immature",
+            "description": "Also list the wallet's coinbase outputs that are not yet deep enough\nto be spent, marked immature_coinbase, after the spendable ones. They\nare left out otherwise, as every listed output is taken to be\nspendable. min_confs and max_confs apply to them too. It can't be\ncombined with an account.",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
           }
         ],
         "tags": [
@@ -8299,6 +8306,15 @@
             "$ref": "#/definitions/lnrpcPreviousOutPoint"
           },
           "description": "PreviousOutpoints/Inputs of this transaction."
+        },
+        "coinbase": {
+          "type": "boolean",
+          "description": "Whether this is a block's coinbase transaction, such as one paying a\nmining reward to this wallet."
+        },
+        "spendable_height": {
+          "type": "integer",
+          "format": "int32",
+          "description": "For a confirmed coinbase, the first block a transaction spending its\noutputs can be mined in. Until the chain is one block short of it, a\nspend would not relay and the wallet does not offer the outputs, which\nare counted in immature_coinbase_balance instead. On the Bitcoin\nBLAKE2b chain that can be months after the block. Zero otherwise."
         }
       }
     },
@@ -8364,6 +8380,15 @@
           "type": "string",
           "format": "int64",
           "title": "The number of confirmations for the Utxo"
+        },
+        "immature_coinbase": {
+          "type": "boolean",
+          "description": "A coinbase output not yet deep enough for a spend of it to relay,\nlisted only when include_immature is set. The wallet doesn't spend it."
+        },
+        "spendable_height": {
+          "type": "integer",
+          "format": "int32",
+          "description": "For an immature coinbase output, the first block a transaction spending\nit can be mined in. Zero otherwise."
         }
       }
     },
