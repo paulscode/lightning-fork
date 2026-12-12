@@ -27,6 +27,12 @@ func coinbaseMaturity(params *chaincfg.Params, height int32) int32 {
 	return maturity
 }
 
+// btcwallet must decide coinbase maturity itself (Wallet.CoinbaseMaturity,
+// which knows where the long maturity ended): lnd reaches it through interface
+// checks that would otherwise fall back to the fixed rule without a word if
+// go.mod pinned a btcwallet without it.
+var _ interface{ CoinbaseMaturity(int32) int32 } = (*base.Wallet)(nil)
+
 // coinbaseMaturityOf returns the depth function the wallet w decides with:
 // its own, which knows where the long maturity ended once the chain is past
 // the RDTS expiry, or the fixed rule for a wallet without one, which never
