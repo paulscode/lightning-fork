@@ -272,6 +272,10 @@ type Messenger struct {
 
 	sem     chan struct{}
 	dialSem chan struct{}
+
+	// delayed bounds the sends waiting out a skipped-hop delay, which
+	// wait outside the handler that made them.
+	delayed chan struct{}
 }
 
 // New returns a messenger.
@@ -299,6 +303,7 @@ func New(cfg Config) (*Messenger, error) {
 		cfg:     cfg,
 		sem:     make(chan struct{}, maxConcurrentHandlers),
 		dialSem: make(chan struct{}, maxConcurrentDials),
+		delayed: make(chan struct{}, maxDelayedSends),
 	}, nil
 }
 
@@ -858,21 +863,51 @@ func (m *Messenger) Send(ctx context.Context, dest Destination,
 		return err
 	}
 
-	// A route cut short at this node would arrive sooner than one that
-	// went the whole way, which a recipient timing replies could see.
-	// Wait roughly what the skipped transmissions would have taken. This
-	// blurs the difference; it can't remove it.
-	if s.skipped > 0 {
-		if err := m.cfg.SkipDelay(ctx, s.skipped); err != nil {
-			return err
-		}
-	}
-
 	var peer [33]byte
 	copy(peer[:], first.SerializeCompressed())
 
+	// A route cut short at this node would arrive sooner than one that
+	// went the whole way, which a recipient timing replies could see.
+	// Wait roughly what the skipped transmissions would have taken. This
+	// blurs the difference; it can't remove it. The wait happens apart
+	// from the caller, so that it holds none of the message handlers,
+	// and only so many sends may wait at once.
+	if s.skipped > 0 {
+		select {
+		case m.delayed <- struct{}{}:
+		default:
+			return fmt.Errorf("%w: too many delayed sends",
+				ErrUnreachable)
+		}
+		skipped, pathKey := s.skipped, full.BlindingPoint
+		go func() {
+			defer func() { <-m.delayed }()
+
+			ctx, cancel := context.WithTimeout(
+				context.Background(), delayedSendTimeout,
+			)
+			defer cancel()
+			if err := m.cfg.SkipDelay(ctx, skipped); err != nil {
+				return
+			}
+			err := m.cfg.SendToPeer(ctx, peer, pathKey, onion)
+			if err != nil {
+				log.Debugf("Delayed send to %x: %v", peer, err)
+			}
+		}()
+
+		return nil
+	}
+
 	return m.cfg.SendToPeer(ctx, peer, full.BlindingPoint, onion)
 }
+
+// maxDelayedSends is how many sends may wait out a skipped-hop delay at
+// once, and delayedSendTimeout how long one may take in all.
+const (
+	maxDelayedSends    = 32
+	delayedSendTimeout = 30 * time.Second
+)
 
 // skippedHopDelay bounds the wait for each transmission a route cut short at
 // this node left out.
@@ -988,7 +1023,7 @@ func (s *sender) pathToBlindedPath(ctx context.Context,
 	path *lnwire.BlindedPath) (*sphinx.BlindedPath, *btcec.PublicKey,
 	bool, error) {
 
-	intro, err := s.m.ResolveIntro(ctx, path.IntroductionNode)
+	intro, err := s.resolveIntro(ctx, path.IntroductionNode)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -1003,10 +1038,54 @@ func (s *sender) pathToBlindedPath(ctx context.Context,
 		})
 	}
 
+	// With a fixed first hop, the route is found from that peer over
+	// what the whole network can see, and where it comes to this node
+	// the message carries on from here, as from a forwarding node.
+	var hops []*btcec.PublicKey
+	if s.firstHop != nil {
+		route, err := s.routeFrom(ctx, s.firstHop, intro)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		cut, at := s.cutAtUs(route)
+		switch {
+		// The path starts at us: do what its introduction node
+		// would, handle our hop and hand the message to the next
+		// node, which must be a peer.
+		case at == len(route)-1:
+			recv, err = s.m.peelOwnHop(ctx, recv)
+			if err != nil {
+				return nil, nil, false, err
+			}
+			next := recv.IntroductionPoint
+			if next.IsEqual(s.m.cfg.NodeKey) {
+				return nil, nil, false, ErrDestinationIsSelf
+			}
+			if !s.isPeer(next) {
+				return nil, nil, false, fmt.Errorf("%w: next "+
+					"node %x is not a peer", ErrUnreachable,
+					next.SerializeCompressed())
+			}
+			s.skipped = len(route)
+
+			return recv, next, len(recv.BlindedHops) == 1, nil
+
+		case at >= 0:
+			if !s.isPeer(cut[0]) {
+				return nil, nil, false, fmt.Errorf("%w: next "+
+					"node %x after us is not a peer",
+					ErrUnreachable,
+					cut[0].SerializeCompressed())
+			}
+			s.skipped = at + 1
+		}
+		hops = cut
+	}
+
 	// When we are the path's introduction node, the recipient is a peer
 	// of ours who built the path through us: process our own hop and
 	// send from the next one.
-	if intro.IsEqual(s.m.cfg.NodeKey) {
+	if hops == nil && intro.IsEqual(s.m.cfg.NodeKey) {
 		recv, err = s.m.peelOwnHop(ctx, recv)
 		if err != nil {
 			return nil, nil, false, err
@@ -1015,28 +1094,12 @@ func (s *sender) pathToBlindedPath(ctx context.Context,
 		if intro.IsEqual(s.m.cfg.NodeKey) {
 			return nil, nil, false, ErrDestinationIsSelf
 		}
-
-		// With a fixed first hop, we do what any node at the start
-		// of the path would: hand the message to the next node
-		// straight away, or drop it when that node isn't a peer.
-		// The next node then sees it come from the path's
-		// introduction node whether or not that node is us.
-		if s.firstHop != nil {
-			if !s.isPeer(intro) {
-				return nil, nil, false, fmt.Errorf("%w: next "+
-					"node %x is not a peer", ErrUnreachable,
-					intro.SerializeCompressed())
-			}
-
-			// Out to the first hop and back.
-			s.skipped = 2
-
-			return recv, intro, len(recv.BlindedHops) == 1, nil
-		}
 	}
-	hops, err := s.routeTo(ctx, intro)
-	if err != nil {
-		return nil, nil, false, err
+	if hops == nil {
+		hops, err = s.routeTo(ctx, intro)
+		if err != nil {
+			return nil, nil, false, err
+		}
 	}
 
 	// The introduction node is a peer: the recipient's path is the whole
@@ -1194,7 +1257,25 @@ func (s *sender) routeTo(ctx context.Context,
 	dest *btcec.PublicKey) ([]*btcec.PublicKey, error) {
 
 	if s.firstHop != nil {
-		return s.routeFrom(ctx, s.firstHop, dest)
+		route, err := s.routeFrom(ctx, s.firstHop, dest)
+		if err != nil {
+			return nil, err
+		}
+		cut, at := s.cutAtUs(route)
+		if at < 0 {
+			return route, nil
+		}
+		if len(cut) == 0 {
+			return nil, ErrDestinationIsSelf
+		}
+		if !s.isPeer(cut[0]) {
+			return nil, fmt.Errorf("%w: next node %x after us is "+
+				"not a peer", ErrUnreachable,
+				cut[0].SerializeCompressed())
+		}
+		s.skipped = at + 1
+
+		return cut, nil
 	}
 	if s.isPeer(dest) {
 		return []*btcec.PublicKey{dest}, nil
@@ -1239,15 +1320,13 @@ func (s *sender) routeTo(ctx context.Context,
 	return s.dial(ctx, dest, direct)
 }
 
-// routeFrom is routeTo with the first hop fixed: the peer itself when it is
-// the destination, otherwise the peer followed by the graph's shortest
-// route from it, searched over the whole graph, this node included. When
-// that route passes through us, the part up to us is skipped and the
-// message leaves from here to the node after us, as it would were it
-// forwarded along the route: whoever is downstream sees the same thing
-// whether or not we are that hop, and the message is lost exactly when a
-// forwarding node would lose it, when the node after us isn't a peer. It
-// never dials.
+// routeFrom is the route for a send with the first hop fixed: the peer
+// itself when it is the destination, otherwise the peer followed by the
+// shortest route from it, searched over what the whole network can see
+// (publicGraph): announced channels and nodes, this node included when it
+// is announced. Any node answering in our place would find the same route,
+// so whether one exists says nothing about which node is answering. The
+// route may pass through or end at this node; see cutAtUs. It never dials.
 func (s *sender) routeFrom(ctx context.Context, first,
 	dest *btcec.PublicKey) ([]*btcec.PublicKey, error) {
 
@@ -1262,7 +1341,13 @@ func (s *sender) routeFrom(ctx context.Context, first,
 		return nil, fmt.Errorf("%w: no graph to route from the first "+
 			"hop", ErrUnreachable)
 	}
-	rest, err := s.findPathFrom(ctx, first, dest, s.m.cfg.MaxHops-1)
+	view, err := s.publicGraph(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rest, err := s.findPathIn(
+		ctx, view, first, dest, s.m.cfg.MaxHops-1,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1270,28 +1355,129 @@ func (s *sender) routeFrom(ctx context.Context, first,
 		return nil, fmt.Errorf("%w: no route from the first hop %x",
 			ErrUnreachable, first.SerializeCompressed())
 	}
-	hops := append([]*btcec.PublicKey{first}, rest...)
-	for i := len(hops) - 1; i >= 0; i-- {
-		if !hops[i].IsEqual(s.m.cfg.NodeKey) {
-			continue
-		}
-		after := hops[i+1:]
-		if len(after) == 0 {
-			return nil, ErrDestinationIsSelf
-		}
-		if !s.isPeer(after[0]) {
-			return nil, fmt.Errorf("%w: next node %x after us is "+
-				"not a peer", ErrUnreachable,
-				after[0].SerializeCompressed())
-		}
 
-		// From us to the first hop, and on to us again.
-		s.skipped = i + 1
+	return append([]*btcec.PublicKey{first}, rest...), nil
+}
 
-		return after, nil
+// cutAtUs returns what follows this node on a route, and where on it this
+// node is, or the route unchanged and -1 when it isn't on it. A message
+// whose route passes through us carries on from here to the node after
+// us, as it would were it forwarded along the route.
+func (s *sender) cutAtUs(route []*btcec.PublicKey) ([]*btcec.PublicKey,
+	int) {
+
+	for i := len(route) - 1; i >= 0; i-- {
+		if route[i].IsEqual(s.m.cfg.NodeKey) {
+			return route[i+1:], i
+		}
 	}
 
-	return hops, nil
+	return route, -1
+}
+
+// resolveIntro is ResolveIntro, which for a send with a fixed first hop
+// resolves an introduction node given as a channel only from an announced
+// channel: one of our unannounced channels names a node no one else could
+// find from it.
+func (s *sender) resolveIntro(ctx context.Context,
+	node lnwire.IntroductionNode) (*btcec.PublicKey, error) {
+
+	sc, ok := node.(lnwire.SciddirIntro)
+	if !ok || s.firstHop == nil {
+		return s.m.ResolveIntro(ctx, node)
+	}
+	if s.m.cfg.FetchChannelEdge == nil {
+		return nil, errors.New("cannot resolve a channel " +
+			"introduction node without a graph")
+	}
+	scid := binary.BigEndian.Uint64(sc.SCID[:])
+	edge, err := s.m.cfg.FetchChannelEdge(ctx, scid)
+	if err != nil {
+		return nil, fmt.Errorf("introduction channel %v: %w",
+			lnwire.NewShortChanIDFromInt(scid), err)
+	}
+	if edge.AuthProof == nil {
+		return nil, fmt.Errorf("%w: introduction channel %v is not "+
+			"announced", ErrUnreachable,
+			lnwire.NewShortChanIDFromInt(scid))
+	}
+
+	return s.m.ResolveIntro(ctx, node)
+}
+
+// publicGraph returns the graph as the rest of the network sees it: without
+// this node's unannounced channels, and without this node's features when
+// it has announced no channel, since only then does it announce itself.
+// Other nodes' unannounced channels are not in our graph at all.
+func (s *sender) publicGraph(ctx context.Context) (*publicGraph, error) {
+	view := &publicGraph{
+		NodeTraverser: s.m.cfg.Graph,
+		self:          route.NewVertex(s.m.cfg.NodeKey),
+		private:       make(map[uint64]bool),
+	}
+	var ids []uint64
+	err := s.m.cfg.Graph.ForEachNodeDirectedChannel(ctx, view.self,
+		func(c *graphdb.DirectedChannel) error {
+			ids = append(ids, c.ChannelID)
+
+			return nil
+		}, func() { ids = nil },
+	)
+	if err != nil {
+		return nil, fmt.Errorf("our channels: %w", err)
+	}
+	for _, id := range ids {
+		announced := false
+		if s.m.cfg.FetchChannelEdge != nil {
+			edge, err := s.m.cfg.FetchChannelEdge(ctx, id)
+			announced = err == nil && edge.AuthProof != nil
+		}
+		if announced {
+			view.announced = true
+		} else {
+			view.private[id] = true
+		}
+	}
+
+	return view, nil
+}
+
+// publicGraph is the graph without this node's unannounced channels, and
+// without this node when it has announced none.
+type publicGraph struct {
+	graphdb.NodeTraverser
+
+	self      route.Vertex
+	private   map[uint64]bool
+	announced bool
+}
+
+// ForEachNodeDirectedChannel skips this node's unannounced channels.
+func (p *publicGraph) ForEachNodeDirectedChannel(ctx context.Context,
+	node route.Vertex, cb func(channel *graphdb.DirectedChannel) error,
+	reset func()) error {
+
+	return p.NodeTraverser.ForEachNodeDirectedChannel(ctx, node,
+		func(c *graphdb.DirectedChannel) error {
+			if p.private[c.ChannelID] {
+				return nil
+			}
+
+			return cb(c)
+		}, reset,
+	)
+}
+
+// FetchNodeFeatures shows this node as absent when it has announced
+// nothing.
+func (p *publicGraph) FetchNodeFeatures(ctx context.Context,
+	node route.Vertex) (*lnwire.FeatureVector, error) {
+
+	if node == p.self && !p.announced {
+		return lnwire.EmptyFeatureVector(), nil
+	}
+
+	return p.NodeTraverser.FetchNodeFeatures(ctx, node)
 }
 
 // passesThroughUs reports whether a route has this node on it.
@@ -1317,11 +1503,19 @@ func (s *sender) findPath(ctx context.Context, source,
 func (s *sender) findPathFrom(ctx context.Context, source,
 	dest *btcec.PublicKey, maxHops int) ([]*btcec.PublicKey, error) {
 
+	return s.findPathIn(ctx, s.m.cfg.Graph, source, dest, maxHops)
+}
+
+// findPathIn is findPathFrom over the given graph.
+func (s *sender) findPathIn(ctx context.Context, g graphdb.NodeTraverser,
+	source, dest *btcec.PublicKey, maxHops int) ([]*btcec.PublicKey,
+	error) {
+
 	if maxHops < 1 {
 		return nil, nil
 	}
 	path, err := onionmessage.FindPath(
-		ctx, s.m.cfg.Graph, route.NewVertex(source),
+		ctx, g, route.NewVertex(source),
 		route.NewVertex(dest), maxHops,
 	)
 	switch {

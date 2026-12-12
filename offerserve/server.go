@@ -408,7 +408,7 @@ func (s *Server) Stop() error {
 
 // noticeRateLimited reports whether this peer should be told, this time, that
 // its request was dropped for rate limiting.
-func (s *Server) noticeRateLimited(msg *onionmsg.Inbound) bool {
+func (s *Server) noticeRateLimited(msg *request) bool {
 	l := s.limiterFor(msg)
 	if l.notices == nil {
 		return false
@@ -419,13 +419,13 @@ func (s *Server) noticeRateLimited(msg *onionmsg.Inbound) bool {
 
 // allowPeer applies the per-peer limit: the sending peer's, or for a
 // request that came over one of our blinded paths, that path's.
-func (s *Server) allowPeer(msg *onionmsg.Inbound) bool {
+func (s *Server) allowPeer(msg *request) bool {
 	return s.limiterFor(msg).limiter.Allow()
 }
 
 // limiterFor returns the limiter a request is held to, made if need be: its
 // path's, when it came over one of ours, otherwise its peer's.
-func (s *Server) limiterFor(msg *onionmsg.Inbound) *peerLimiter {
+func (s *Server) limiterFor(msg *request) *peerLimiter {
 	fresh := func() *peerLimiter {
 		return &peerLimiter{
 			limiter: rate.NewLimiter(
@@ -437,7 +437,7 @@ func (s *Server) limiterFor(msg *onionmsg.Inbound) *peerLimiter {
 			),
 		}
 	}
-	if len(msg.PathID) > 0 {
+	if msg.overPath {
 		key := sha256.Sum256(msg.PathID)
 		l, err := s.paths.Get(key)
 		if err != nil {
@@ -697,9 +697,15 @@ func (s *Server) Prune(ctx context.Context) {
 
 // Handle answers one delivered invoice request. It is the messenger's
 // handler, exported for tests.
-func (s *Server) Handle(ctx context.Context, msg *onionmsg.Inbound) {
-	if msg.InvoiceRequest == nil {
+func (s *Server) Handle(ctx context.Context, in *onionmsg.Inbound) {
+	if in.InvoiceRequest == nil {
 		return
+	}
+	// Whether it came over one of our offers' paths, checked rather than
+	// taken from the path id, which anyone can put in a path to us.
+	msg := &request{
+		Inbound:  in,
+		overPath: s.cfg.Manager.OverOfferPath(in.InvoiceRequest, in.PathID),
 	}
 	// Nothing can be sent back without a reply path, so nothing is
 	// done: no invoice is made for a request that cannot be answered.
@@ -719,7 +725,7 @@ func (s *Server) Handle(ctx context.Context, msg *onionmsg.Inbound) {
 		return
 	}
 
-	encoded, err := s.answer(ctx, msg)
+	encoded, err := s.answer(ctx, msg.Inbound)
 	if errors.Is(err, errRateLimited) {
 		s.rateLimited(ctx, msg, err)
 
@@ -778,12 +784,12 @@ func (s *Server) removeInvoice(ctx context.Context, hash [32]byte) {
 // an offer that names the node, is the usual way tried when that fails.
 // Errors are never rerouted: before the offer is matched, the request's
 // own claim that the offer names the node can't be trusted.
-func (s *Server) reply(ctx context.Context, msg *onionmsg.Inbound,
+func (s *Server) reply(ctx context.Context, msg *request,
 	typ tlv.Type, encoded []byte, mayReroute bool) error {
 
 	dest := onionmsg.Destination{Path: msg.ReplyPath}
 	payload := []*lnwire.FinalHopTLV{{TLVType: typ, Value: encoded}}
-	if len(msg.PathID) == 0 {
+	if !msg.overPath {
 		return s.cfg.Messenger.Send(ctx, dest, payload, nil)
 	}
 	peer, err := btcec.ParsePubKey(msg.Peer[:])
@@ -804,7 +810,7 @@ func (s *Server) reply(ctx context.Context, msg *onionmsg.Inbound,
 }
 
 // rateLimited drops a request over a limit.
-func (s *Server) rateLimited(ctx context.Context, msg *onionmsg.Inbound,
+func (s *Server) rateLimited(ctx context.Context, msg *request,
 	cause error) {
 
 	log.Warnf("Dropping invoice request from peer %x: %v", msg.Peer,
@@ -820,6 +826,18 @@ func (s *Server) rateLimited(ctx context.Context, msg *onionmsg.Inbound,
 		s.sendError(ctx, msg, "rate limited: too many invoice "+
 			"requests, try again shortly")
 	}
+}
+
+// request is a delivered invoice request, with whether it came over one of
+// the blinded paths of the offer it is for.
+type request struct {
+	*onionmsg.Inbound
+
+	// overPath says the path id is the offer's path secret: the request
+	// came over one of that offer's paths. Its replies then leave
+	// through the peer it came from, and it is held to that path's
+	// limits rather than the peer's.
+	overPath bool
 }
 
 // rejection is a failure the requester is told about, in words that give
@@ -1183,14 +1201,14 @@ func convertPaymentPath(p *zpay32.BlindedPaymentPath) (*lnwire.BlindedPath,
 
 // sendError sends an invoice_error back over the reply path, if there is
 // one.
-func (s *Server) sendError(ctx context.Context, msg *onionmsg.Inbound,
+func (s *Server) sendError(ctx context.Context, msg *request,
 	text string) {
 
 	if msg.ReplyPath == nil {
 		return
 	}
 	allow := s.errLimiter.Allow
-	if len(msg.PathID) > 0 {
+	if msg.overPath {
 		allow = s.limiterFor(msg).errs.Allow
 	}
 	if !allow() {

@@ -948,6 +948,14 @@ func TestReplyRouting(t *testing.T) {
 	fromPeer(last())
 	e.lastError()
 
+	// A path id made up by whoever built the path is not one of ours:
+	// the reply goes the usual way.
+	forged := e.inbound(bad, bytes.Repeat([]byte{0x5a}, 32), true)
+	forged.PathKey = path.LastEphemeralKey
+	e.server.Handle(ctx, forged)
+	require.Nil(t, last().firstHop)
+	e.lastError()
+
 	// A request not over our paths is answered the usual way.
 	plain, _, err := e.manager.CreateOffer(ctx, offers.CreateParams{
 		Description: "plain", NoPaths: true,

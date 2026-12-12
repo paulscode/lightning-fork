@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -230,6 +231,48 @@ type CreateParams struct {
 // Manager mints, keeps and serves this node's offers.
 type Manager struct {
 	cfg Config
+
+	// pathsMu guards paths, the path secrets of the stored offers, which
+	// are the path ids of every blinded path this node put on an offer.
+	// Nil until first needed.
+	pathsMu sync.Mutex
+	paths   map[[32]byte]struct{}
+}
+
+// isOfferPath reports whether a path id is that of one of the stored offers'
+// paths.
+func (m *Manager) isOfferPath(pathID []byte) bool {
+	if len(pathID) != 32 {
+		return false
+	}
+	m.pathsMu.Lock()
+	defer m.pathsMu.Unlock()
+
+	if m.paths == nil {
+		records, err := m.cfg.Store.List()
+		if err != nil {
+			log.Errorf("Listing offers for their paths: %v", err)
+
+			return false
+		}
+		m.paths = make(map[[32]byte]struct{}, len(records))
+		for _, r := range records {
+			m.paths[r.PathSecret] = struct{}{}
+		}
+	}
+	_, ok := m.paths[[32]byte(pathID)]
+
+	return ok
+}
+
+// notePath adds a newly stored offer's path secret to those known.
+func (m *Manager) notePath(secret [32]byte) {
+	m.pathsMu.Lock()
+	defer m.pathsMu.Unlock()
+
+	if m.paths != nil {
+		m.paths[secret] = struct{}{}
+	}
 }
 
 // NewManager returns a manager.
@@ -600,6 +643,7 @@ func (m *Manager) CreateOffer(ctx context.Context,
 	if err := m.cfg.Store.Put(record); err != nil {
 		return nil, false, err
 	}
+	m.notePath(record.PathSecret)
 
 	log.Infof("Created offer %v (%s)", record.ID, describe(record))
 

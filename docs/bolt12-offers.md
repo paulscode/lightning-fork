@@ -59,35 +59,54 @@ id against the path it used.
 
 The path starts at one of the node's channel peers, its introduction node,
 so anyone holding the offer knows the issuer is one of that peer's
-neighbours. Nothing the node sends is meant to narrow that further:
+neighbours. The node tries not to narrow that further:
 
 - The offer has one path, not one per peer: several would name several
   neighbours, and few nodes neighbour them all.
 - An invoice's payment path starts at the same peer and reaches the node in
-  one hop. Its fees, CLTV delta and HTLC limits are rounded to coarse steps
+  one hop. Its fees, CLTV deltas and HTLC limits are rounded to coarse steps
   (the base fee up to a multiple of 1000 msat, the fee rate up to 100 ppm,
-  the delta up to 20 blocks, the HTLC limits to powers of two), so they
-  don't single out the channel. Payers pay a little more for it. When that
-  peer can't pay the node the amount, the request is refused rather than
-  answered with a path from elsewhere.
-- Replies to a request that came over the path, invoices and errors alike,
-  leave through the peer it came from. Where a reply's route comes back to
-  this node, the node carries it on as any forwarding node would, after a
-  short random wait for the hops it skipped.
-- Such an offer's requests have rate limits, a bound on payable invoices
-  and a cache of their own, which nothing sent another way, or for another
-  offer, can use up.
+  the deltas up to 20 blocks, the HTLC minimum up to a power of two but no
+  more than the amount, the maximum down to a power of two), which makes
+  the channel harder to pick out among the peer's channels. Payers pay a
+  little more for it. When that peer can't pay the node the amount, or a
+  value can't be rounded, the request is refused rather than answered with
+  a path from elsewhere or with exact values.
+- Replies to a request that came over one of the node's offer paths,
+  invoices and errors alike, leave through the peer it came from. The route
+  from there is found over announced channels and nodes only, as any node
+  would find it, and where it comes back to this node the node carries the
+  message on as a forwarding node would, after a short random wait for the
+  hops it skipped. A reply with no such route is dropped. For an offer
+  that names the node this applies to errors too; its invoices may still
+  go another way.
+- Requests over such a path have a rate limit and an error bound of their
+  own, and the offer has its own invoice rate, bound on payable invoices
+  and cache, which nothing sent another way, or for another offer, can use
+  up. A path id is checked against the node's offers before any of this,
+  so a path someone else built to the node, with a made-up path id, gets
+  none of it.
 - A payment to such an invoice must come over its blinded path. One sent
   straight to the node fails as if the payment hash were unknown (for any
   invoice with blinded paths, not only these).
 
-What is left: the introduction node itself sees the requests and payments
-pass and knows they go to the node. The node's shared resources, such as
-how many onion messages it handles at once, can be loaded by someone
-testing whether it is the issuer, and replies are only roughly
-indistinguishable in timing. The offer hides the node from people holding
-it; it does not stand up to a determined, well-resourced observer. Pick an
-introduction node with many neighbours.
+What is left:
+
+- The introduction node sees the requests and payments pass and knows they
+  go to the node.
+- The rounded maximum HTLC still gives the channel's size to within a
+  factor of two, and a payer can learn how much the peer can send the node
+  by asking for invoices of different amounts and seeing which are
+  refused. Both rule out the peer's neighbours whose channels don't fit.
+- The node's shared resources, such as how many onion messages it handles
+  at once and how many delayed replies it holds, can be loaded by someone
+  testing whether it is the issuer. The random wait makes replies only
+  roughly alike in timing; many samples, at the rate the path's limit
+  allows, could tell them apart.
+
+The offer hides the node from people holding it; it does not stand up to a
+determined, well-resourced observer. Pick an introduction node with many
+neighbours and channels.
 
 ### Reaching it
 

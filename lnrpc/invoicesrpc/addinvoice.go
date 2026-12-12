@@ -551,6 +551,14 @@ func AddInvoice(ctx context.Context, cfg *AddInvoiceConfig,
 		finalCLTVDelta := uint32(cltvExpiryDelta)
 		finalCLTVDelta += uint32(routing.BlockPadding)
 
+		// With coarse policies, the final delta is rounded up the
+		// same way, or the path's total would show this node's own
+		// setting through its remainder.
+		if blindCfg.CoarsePolicies {
+			step := uint32(blindedpath.CoarsePolicyCLTVStep)
+			finalCLTVDelta = (finalCLTVDelta + step - 1) / step * step
+		}
+
 		//nolint:ll
 		paths, err := blindedpath.BuildBlindedPaymentPaths(
 			&blindedpath.BuildBlindedPathCfg{
@@ -586,7 +594,7 @@ func AddInvoice(ctx context.Context, cfg *AddInvoiceConfig,
 					//nolint:ll
 					return blindedpath.CoarsenPolicy(
 						buffered, invoice.Value,
-					), nil
+					)
 				},
 				MinNumHops:            blindCfg.MinNumPathHops,
 				DefaultDummyHopPolicy: blindCfg.DefaultDummyHopPolicy,
