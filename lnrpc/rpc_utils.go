@@ -113,6 +113,8 @@ func RPCTransaction(tx *lnwallet.TransactionDetail) *Transaction {
 		RawTxHex:          hex.EncodeToString(tx.RawTx),
 		Label:             tx.Label,
 		PreviousOutpoints: previousOutpoints,
+		Coinbase:          tx.Coinbase,
+		SpendableHeight:   tx.SpendableHeight,
 	}
 }
 

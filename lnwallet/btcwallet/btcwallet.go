@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/btcsuite/btcd/blockchain"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcjson"
 	"github.com/btcsuite/btcd/btcutil"
@@ -1639,6 +1640,14 @@ func minedTransactionsToDetails(
 			RawTx:             tx.Transaction,
 			Label:             tx.Label,
 			PreviousOutpoints: previousOutpoints,
+		}
+
+		// A coinbase can't be spent until it is deep enough for the
+		// spend to relay, which on this chain can be months.
+		if blockchain.IsCoinBaseTx(wireTx) {
+			txDetail.Coinbase = true
+			txDetail.SpendableHeight = block.Height +
+				coinbaseMaturity(chainParams, block.Height)
 		}
 
 		balanceDelta, err := extractBalanceDelta(tx, wireTx)

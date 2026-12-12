@@ -730,6 +730,13 @@ var listUnspentCommand = cli.Command{
 				"true and both min_confs and max_confs are " +
 				"non-zero. (default: false)",
 		},
+		cli.BoolFlag{
+			Name: "include_immature",
+			Usage: "also list mined coins not yet mature enough " +
+				"to spend, marked immature_coinbase, with the " +
+				"first block a spend of each can be mined in " +
+				"(spendable_height)",
+		},
 	},
 	Action: actionDecorator(listUnspent),
 }
@@ -791,8 +798,9 @@ func listUnspent(ctx *cli.Context) error {
 	defer cleanUp()
 
 	req := &lnrpc.ListUnspentRequest{
-		MinConfs: int32(minConfirms),
-		MaxConfs: int32(maxConfirms),
+		MinConfs:        int32(minConfirms),
+		MaxConfs:        int32(maxConfirms),
+		IncludeImmature: ctx.Bool("include_immature"),
 	}
 	resp, err := client.ListUnspent(ctxc, req)
 	if err != nil {

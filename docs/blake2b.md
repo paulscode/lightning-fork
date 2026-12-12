@@ -492,6 +492,14 @@ the same as a coinbase younger than 100 blocks anywhere else;
 `lncli walletbalance` reports it as `immature_coinbase_balance`, and it becomes
 spendable at the relay depth, when it counts in the wallet's balances again.
 
+To see when: in `lncli listchaintxns` a block's reward is marked `coinbase`,
+with `spendable_height`, the first block a spend of it can be mined in. The
+wallet offers it once the chain is one block short of that. `lncli listunspent
+--include_immature` lists the rewards still maturing, marked
+`immature_coinbase` with the same `spendable_height`, after the spendable
+coins; without the flag they are left out, as callers take every listed coin
+to be spendable.
+
 Releases up to `0.21.3-beta-blake2b.12` offered such a coin after 100
 confirmations, and releases up to `0.21.4-beta-blake2b.21.2` after 6480 for
 a coinbase from block 979919. A send or channel open built from it was refused

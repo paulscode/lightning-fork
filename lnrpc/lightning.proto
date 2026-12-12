@@ -726,6 +726,14 @@ message Utxo {
 
     // The number of confirmations for the Utxo
     int64 confirmations = 6;
+
+    // A coinbase output not yet deep enough for a spend of it to relay,
+    // listed only when include_immature is set. The wallet doesn't spend it.
+    bool immature_coinbase = 1001;
+
+    // For an immature coinbase output, the first block a transaction spending
+    // it can be mined in. Zero otherwise.
+    int32 spendable_height = 1002;
 }
 
 enum OutputScriptType {
@@ -798,6 +806,17 @@ message Transaction {
 
     // PreviousOutpoints/Inputs of this transaction.
     repeated PreviousOutPoint previous_outpoints = 12;
+
+    // Whether this is a block's coinbase transaction, such as one paying a
+    // mining reward to this wallet.
+    bool coinbase = 1001;
+
+    // For a confirmed coinbase, the first block a transaction spending its
+    // outputs can be mined in. Until the chain is one block short of it, a
+    // spend would not relay and the wallet does not offer the outputs, which
+    // are counted in immature_coinbase_balance instead. On the Bitcoin
+    // BLAKE2b chain that can be months after the block. Zero otherwise.
+    int32 spendable_height = 1002;
 }
 
 message GetTransactionsRequest {
@@ -1191,6 +1210,13 @@ message ListUnspentRequest {
 
     // An optional filter to only include outputs belonging to an account.
     string account = 3;
+
+    // Also list the wallet's coinbase outputs that are not yet deep enough
+    // to be spent, marked immature_coinbase, after the spendable ones. They
+    // are left out otherwise, as every listed output is taken to be
+    // spendable. They are listed whatever min_confs and max_confs say, and
+    // not when an account is given.
+    bool include_immature = 1001;
 }
 message ListUnspentResponse {
     // A list of utxos

@@ -1,6 +1,7 @@
 package btcwallet
 
 import (
+	"bytes"
 	"testing"
 	"time"
 
@@ -10,8 +11,10 @@ import (
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/btcsuite/btcwallet/waddrmgr"
+	base "github.com/btcsuite/btcwallet/wallet"
 	"github.com/btcsuite/btcwallet/walletdb"
 	"github.com/btcsuite/btcwallet/wtxmgr"
+	"github.com/lightningnetwork/lnd/lnwallet"
 	"github.com/stretchr/testify/require"
 )
 
@@ -121,6 +124,14 @@ func TestLoaderWalletsUseRelayMaturity(t *testing.T) {
 	addCoinbase(before, 1_000_000)
 	addCoinbase(rolling, 2_000_000)
 
+	minedAt := map[int64]int32{1_000_000: before, 2_000_000: rolling}
+
+	// The first block a spend of each can be mined in.
+	spendableAt := map[int64]int32{
+		1_000_000: before + 6480,
+		2_000_000: rolling + 25920,
+	}
+
 	check := func(tip int32, wantImmature btcutil.Amount) {
 		t.Helper()
 		syncTo(tip)
@@ -128,6 +139,22 @@ func TestLoaderWalletsUseRelayMaturity(t *testing.T) {
 		immature, err := b.ImmatureCoinbaseBalance()
 		require.NoError(t, err)
 		require.Equal(t, wantImmature, immature, "at %d", tip)
+
+		// The same coins one by one, each with where it unlocks.
+		outputs, err := b.ImmatureCoinbaseOutputs()
+		require.NoError(t, err)
+		var listed btcutil.Amount
+		for _, o := range outputs {
+			listed += o.Value
+			require.True(t, o.ImmatureCoinbase)
+			require.Equal(t, lnwallet.WitnessPubKey, o.AddressType)
+			require.Equal(t, spendableAt[int64(o.Value)],
+				o.SpendableHeight, "at %d", tip)
+			require.Less(t, tip+1, o.SpendableHeight)
+			require.EqualValues(t, tip-minedAt[int64(o.Value)]+1,
+				o.Confirmations)
+		}
+		require.Equal(t, wantImmature, listed, "listed at %d", tip)
 
 		bals, err := w.CalculateAccountBalances(0, 1)
 		require.NoError(t, err)
@@ -148,4 +175,75 @@ func TestLoaderWalletsUseRelayMaturity(t *testing.T) {
 
 	// At 25920 it is mature too.
 	check(rolling+25920-1, 0)
+}
+
+// TestMinedCoinbaseDetails checks that the transaction list marks a coinbase
+// and says from which block it can be spent, the depth its own height calls
+// for, and leaves an ordinary transaction unmarked.
+func TestMinedCoinbaseDetails(t *testing.T) {
+	t.Parallel()
+
+	params := &chaincfg.MainNetParams
+	pkScript := append([]byte{txscript.OP_0, txscript.OP_DATA_20},
+		make([]byte, 20)...)
+
+	serialize := func(tx *wire.MsgTx) []byte {
+		var buf bytes.Buffer
+		require.NoError(t, tx.Serialize(&buf))
+		return buf.Bytes()
+	}
+
+	coinbase := wire.NewMsgTx(1)
+	coinbase.AddTxIn(&wire.TxIn{
+		PreviousOutPoint: wire.OutPoint{Index: wire.MaxPrevOutIndex},
+		SignatureScript:  []byte{0x01, 0x02},
+	})
+	coinbase.AddTxOut(wire.NewTxOut(1_000_000, pkScript))
+
+	ordinary := wire.NewMsgTx(2)
+	ordinary.AddTxIn(&wire.TxIn{
+		PreviousOutPoint: wire.OutPoint{Hash: chainhash.Hash{7}},
+	})
+	ordinary.AddTxOut(wire.NewTxOut(500_000, pkScript))
+
+	summary := func(tx *wire.MsgTx) base.TransactionSummary {
+		hash := tx.TxHash()
+		return base.TransactionSummary{
+			Hash:        &hash,
+			Transaction: serialize(tx),
+			MyOutputs: []base.TransactionSummaryOutput{
+				{Index: 0},
+			},
+		}
+	}
+
+	for _, tc := range []struct {
+		height        int32
+		wantSpendable int32
+	}{
+		// Mined before 979919: 6480 deep.
+		{height: 979000, wantSpendable: 979000 + 6480},
+		// From 979919: 25920 deep.
+		{height: 979919, wantSpendable: 979919 + 25920},
+	} {
+		block := base.Block{
+			Hash:   &chainhash.Hash{1},
+			Height: tc.height,
+			Transactions: []base.TransactionSummary{
+				summary(coinbase), summary(ordinary),
+			},
+		}
+		details, err := minedTransactionsToDetails(
+			tc.height+10, block, params,
+		)
+		require.NoError(t, err)
+		require.Len(t, details, 2)
+
+		require.True(t, details[0].Coinbase)
+		require.Equal(t, tc.wantSpendable, details[0].SpendableHeight)
+		require.EqualValues(t, 1_000_000, details[0].Value)
+
+		require.False(t, details[1].Coinbase)
+		require.Zero(t, details[1].SpendableHeight)
+	}
 }

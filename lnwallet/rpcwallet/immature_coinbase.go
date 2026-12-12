@@ -2,6 +2,7 @@ package rpcwallet
 
 import (
 	"github.com/btcsuite/btcd/btcutil"
+	"github.com/lightningnetwork/lnd/lnwallet"
 )
 
 // ImmatureCoinbaseBalance forwards to the watch-only wallet, which holds the
@@ -19,4 +20,19 @@ func (r *RPCKeyRing) ImmatureCoinbaseBalance() (btcutil.Amount, error) {
 	}
 
 	return w.ImmatureCoinbaseBalance()
+}
+
+// ImmatureCoinbaseOutputs forwards to the watch-only wallet, as
+// ImmatureCoinbaseBalance does; see btcwallet.BtcWallet.ImmatureCoinbaseOutputs.
+func (r *RPCKeyRing) ImmatureCoinbaseOutputs() ([]*lnwallet.Utxo, error) {
+	type lister interface {
+		ImmatureCoinbaseOutputs() ([]*lnwallet.Utxo, error)
+	}
+
+	w, ok := r.WalletController.(lister)
+	if !ok {
+		return nil, nil
+	}
+
+	return w.ImmatureCoinbaseOutputs()
 }

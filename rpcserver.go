@@ -1228,6 +1228,22 @@ func (r *rpcServer) ListUnspent(ctx context.Context,
 		return nil, err
 	}
 
+	// Mined coins still maturing, when asked for. The wallet leaves them
+	// out above, and nothing else lists them one by one.
+	if in.IncludeImmature && in.Account == "" {
+		type immatureLister interface {
+			ImmatureCoinbaseOutputs() ([]*lnwallet.Utxo, error)
+		}
+		walletCtrl := r.server.cc.Wallet.WalletController
+		if lister, ok := walletCtrl.(immatureLister); ok {
+			immature, err := lister.ImmatureCoinbaseOutputs()
+			if err != nil {
+				return nil, err
+			}
+			utxos = append(utxos, immature...)
+		}
+	}
+
 	rpcUtxos, err := lnrpc.MarshalUtxos(utxos, r.cfg.ActiveNetParams.Params)
 	if err != nil {
 		return nil, err

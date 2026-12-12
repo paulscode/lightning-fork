@@ -3,8 +3,10 @@ package btcwallet
 import (
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/chaincfg"
+	"github.com/btcsuite/btcd/txscript"
 	base "github.com/btcsuite/btcwallet/wallet"
 	"github.com/btcsuite/btcwallet/walletdb"
+	"github.com/lightningnetwork/lnd/lnwallet"
 )
 
 // coinbaseMaturity returns the depth a coinbase output mined at height must
@@ -34,19 +36,37 @@ var wtxmgrNamespace = []byte("wtxmgr")
 //
 // btcwallet counts them in no spendable balance until they reach that depth
 // (coinbaseMaturity), so without this a miner paid directly in coinbase
-// outputs would see nothing of them for the length of the long maturity. It is one pass over the unspent outputs, which
-// are all the wallet's own; leased outputs are left out, as they are counted
-// as locked.
+// outputs would see nothing of them for the length of the long maturity.
 func (b *BtcWallet) ImmatureCoinbaseBalance() (btcutil.Amount, error) {
+	outputs, err := b.ImmatureCoinbaseOutputs()
+	if err != nil {
+		return 0, err
+	}
+
+	var immature btcutil.Amount
+	for _, output := range outputs {
+		immature += output.Value
+	}
+
+	return immature, nil
+}
+
+// ImmatureCoinbaseOutputs returns the coinbase outputs this wallet holds that
+// are not yet deep enough for a spend of them to relay, each with the first
+// block a spend of it can be mined in. The wallet's coin selection never
+// offers them, and ListUnspentWitness leaves them out, so this is the only
+// place they can be seen one by one. It is one pass over the unspent outputs,
+// which are all the wallet's own.
+func (b *BtcWallet) ImmatureCoinbaseOutputs() ([]*lnwallet.Utxo, error) {
 	w, ok := b.wallet.(*base.Wallet)
 	if !ok {
-		return 0, nil
+		return nil, nil
 	}
 
 	params := w.ChainParams()
 	tip := w.SyncedTo().Height
 
-	var immature btcutil.Amount
+	var immature []*lnwallet.Utxo
 	err := walletdb.View(w.Database(), func(tx walletdb.ReadTx) error {
 		ns := tx.ReadBucket(wtxmgrNamespace)
 		if ns == nil {
@@ -62,14 +82,49 @@ func (b *BtcWallet) ImmatureCoinbaseBalance() (btcutil.Amount, error) {
 			if !output.FromCoinBase || output.Height <= 0 {
 				continue
 			}
-			maturity := coinbaseMaturity(params, output.Height)
-			if tip-output.Height+1 < maturity {
-				immature += output.Amount
+			spendable := output.Height +
+				coinbaseMaturity(params, output.Height)
+
+			// The wallet offers an output once tip-height+1 reaches
+			// the maturity, so one whose spend could go in the
+			// next block is mature.
+			if tip+1 >= spendable {
+				continue
 			}
+
+			immature = append(immature, &lnwallet.Utxo{
+				AddressType:      witnessAddressType(output.PkScript),
+				Value:            output.Amount,
+				Confirmations:    int64(tip - output.Height + 1),
+				PkScript:         output.PkScript,
+				OutPoint:         output.OutPoint,
+				ImmatureCoinbase: true,
+				SpendableHeight:  spendable,
+			})
 		}
 
 		return nil
 	})
 
 	return immature, err
+}
+
+// witnessAddressType is the address type ListUnspentWitness gives an output
+// with this script.
+func witnessAddressType(pkScript []byte) lnwallet.AddressType {
+	switch {
+	case txscript.IsPayToWitnessPubKeyHash(pkScript):
+		return lnwallet.WitnessPubKey
+
+	// As in ListUnspentWitness: p2sh outputs the wallet holds are nested
+	// p2wkh.
+	case txscript.IsPayToScriptHash(pkScript):
+		return lnwallet.NestedWitnessPubKey
+
+	case txscript.IsPayToTaproot(pkScript):
+		return lnwallet.TaprootPubkey
+
+	default:
+		return lnwallet.UnknownAddressType
+	}
 }

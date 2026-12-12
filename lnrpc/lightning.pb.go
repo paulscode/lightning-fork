@@ -2126,8 +2126,14 @@ type Utxo struct {
 	Outpoint *OutPoint `protobuf:"bytes,5,opt,name=outpoint,proto3" json:"outpoint,omitempty"`
 	// The number of confirmations for the Utxo
 	Confirmations int64 `protobuf:"varint,6,opt,name=confirmations,proto3" json:"confirmations,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// A coinbase output not yet deep enough for a spend of it to relay,
+	// listed only when include_immature is set. The wallet doesn't spend it.
+	ImmatureCoinbase bool `protobuf:"varint,1001,opt,name=immature_coinbase,json=immatureCoinbase,proto3" json:"immature_coinbase,omitempty"`
+	// For an immature coinbase output, the first block a transaction spending
+	// it can be mined in. Zero otherwise.
+	SpendableHeight int32 `protobuf:"varint,1002,opt,name=spendable_height,json=spendableHeight,proto3" json:"spendable_height,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Utxo) Reset() {
@@ -2198,6 +2204,20 @@ func (x *Utxo) GetOutpoint() *OutPoint {
 func (x *Utxo) GetConfirmations() int64 {
 	if x != nil {
 		return x.Confirmations
+	}
+	return 0
+}
+
+func (x *Utxo) GetImmatureCoinbase() bool {
+	if x != nil {
+		return x.ImmatureCoinbase
+	}
+	return false
+}
+
+func (x *Utxo) GetSpendableHeight() int32 {
+	if x != nil {
+		return x.SpendableHeight
 	}
 	return 0
 }
@@ -2321,8 +2341,17 @@ type Transaction struct {
 	Label string `protobuf:"bytes,10,opt,name=label,proto3" json:"label,omitempty"`
 	// PreviousOutpoints/Inputs of this transaction.
 	PreviousOutpoints []*PreviousOutPoint `protobuf:"bytes,12,rep,name=previous_outpoints,json=previousOutpoints,proto3" json:"previous_outpoints,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Whether this is a block's coinbase transaction, such as one paying a
+	// mining reward to this wallet.
+	Coinbase bool `protobuf:"varint,1001,opt,name=coinbase,proto3" json:"coinbase,omitempty"`
+	// For a confirmed coinbase, the first block a transaction spending its
+	// outputs can be mined in. Until the chain is one block short of it, a
+	// spend would not relay and the wallet does not offer the outputs, which
+	// are counted in immature_coinbase_balance instead. On the Bitcoin
+	// BLAKE2b chain that can be months after the block. Zero otherwise.
+	SpendableHeight int32 `protobuf:"varint,1002,opt,name=spendable_height,json=spendableHeight,proto3" json:"spendable_height,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Transaction) Reset() {
@@ -2438,6 +2467,20 @@ func (x *Transaction) GetPreviousOutpoints() []*PreviousOutPoint {
 		return x.PreviousOutpoints
 	}
 	return nil
+}
+
+func (x *Transaction) GetCoinbase() bool {
+	if x != nil {
+		return x.Coinbase
+	}
+	return false
+}
+
+func (x *Transaction) GetSpendableHeight() int32 {
+	if x != nil {
+		return x.SpendableHeight
+	}
+	return 0
 }
 
 type GetTransactionsRequest struct {
@@ -3861,9 +3904,15 @@ type ListUnspentRequest struct {
 	// The maximum number of confirmations to be included.
 	MaxConfs int32 `protobuf:"varint,2,opt,name=max_confs,json=maxConfs,proto3" json:"max_confs,omitempty"`
 	// An optional filter to only include outputs belonging to an account.
-	Account       string `protobuf:"bytes,3,opt,name=account,proto3" json:"account,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Account string `protobuf:"bytes,3,opt,name=account,proto3" json:"account,omitempty"`
+	// Also list the wallet's coinbase outputs that are not yet deep enough
+	// to be spent, marked immature_coinbase, after the spendable ones. They
+	// are left out otherwise, as every listed output is taken to be
+	// spendable. They are listed whatever min_confs and max_confs say, and
+	// not when an account is given.
+	IncludeImmature bool `protobuf:"varint,1001,opt,name=include_immature,json=includeImmature,proto3" json:"include_immature,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ListUnspentRequest) Reset() {
@@ -3915,6 +3964,13 @@ func (x *ListUnspentRequest) GetAccount() string {
 		return x.Account
 	}
 	return ""
+}
+
+func (x *ListUnspentRequest) GetIncludeImmature() bool {
+	if x != nil {
+		return x.IncludeImmature
+	}
+	return false
 }
 
 type ListUnspentResponse struct {
@@ -20056,7 +20112,7 @@ const file_lightning_proto_rawDesc = "" +
 	"\bpath_key\x18\x02 \x01(\fR\apathKey\x12\x14\n" +
 	"\x05onion\x18\x03 \x01(\fR\x05onion\"2\n" +
 	"\x18SendOnionMessageResponse\x12\x16\n" +
-	"\x06status\x18\x01 \x01(\tR\x06status\"\xe6\x01\n" +
+	"\x06status\x18\x01 \x01(\tR\x06status\"\xc0\x02\n" +
 	"\x04Utxo\x125\n" +
 	"\faddress_type\x18\x01 \x01(\x0e2\x12.lnrpc.AddressTypeR\vaddressType\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x1d\n" +
@@ -20064,7 +20120,9 @@ const file_lightning_proto_rawDesc = "" +
 	"amount_sat\x18\x03 \x01(\x03R\tamountSat\x12\x1b\n" +
 	"\tpk_script\x18\x04 \x01(\tR\bpkScript\x12+\n" +
 	"\boutpoint\x18\x05 \x01(\v2\x0f.lnrpc.OutPointR\boutpoint\x12$\n" +
-	"\rconfirmations\x18\x06 \x01(\x03R\rconfirmations\"\xe0\x01\n" +
+	"\rconfirmations\x18\x06 \x01(\x03R\rconfirmations\x12,\n" +
+	"\x11immature_coinbase\x18\xe9\a \x01(\bR\x10immatureCoinbase\x12*\n" +
+	"\x10spendable_height\x18\xea\a \x01(\x05R\x0fspendableHeight\"\xe0\x01\n" +
 	"\fOutputDetail\x128\n" +
 	"\voutput_type\x18\x01 \x01(\x0e2\x17.lnrpc.OutputScriptTypeR\n" +
 	"outputType\x12\x18\n" +
@@ -20072,7 +20130,7 @@ const file_lightning_proto_rawDesc = "" +
 	"\tpk_script\x18\x03 \x01(\tR\bpkScript\x12!\n" +
 	"\foutput_index\x18\x04 \x01(\x03R\voutputIndex\x12\x16\n" +
 	"\x06amount\x18\x05 \x01(\x03R\x06amount\x12$\n" +
-	"\x0eis_our_address\x18\x06 \x01(\bR\fisOurAddress\"\xce\x03\n" +
+	"\x0eis_our_address\x18\x06 \x01(\bR\fisOurAddress\"\x97\x04\n" +
 	"\vTransaction\x12\x17\n" +
 	"\atx_hash\x18\x01 \x01(\tR\x06txHash\x12\x16\n" +
 	"\x06amount\x18\x02 \x01(\x03R\x06amount\x12+\n" +
@@ -20090,7 +20148,9 @@ const file_lightning_proto_rawDesc = "" +
 	"raw_tx_hex\x18\t \x01(\tR\brawTxHex\x12\x14\n" +
 	"\x05label\x18\n" +
 	" \x01(\tR\x05label\x12F\n" +
-	"\x12previous_outpoints\x18\f \x03(\v2\x17.lnrpc.PreviousOutPointR\x11previousOutpoints\"\xc2\x01\n" +
+	"\x12previous_outpoints\x18\f \x03(\v2\x17.lnrpc.PreviousOutPointR\x11previousOutpoints\x12\x1b\n" +
+	"\bcoinbase\x18\xe9\a \x01(\bR\bcoinbase\x12*\n" +
+	"\x10spendable_height\x18\xea\a \x01(\x05R\x0fspendableHeight\"\xc2\x01\n" +
 	"\x16GetTransactionsRequest\x12!\n" +
 	"\fstart_height\x18\x01 \x01(\x05R\vstartHeight\x12\x1d\n" +
 	"\n" +
@@ -20212,11 +20272,12 @@ const file_lightning_proto_rawDesc = "" +
 	" \x01(\x0e2\x1c.lnrpc.CoinSelectionStrategyR\x15coinSelectionStrategy\x12-\n" +
 	"\toutpoints\x18\v \x03(\v2\x0f.lnrpc.OutPointR\toutpoints\"'\n" +
 	"\x11SendCoinsResponse\x12\x12\n" +
-	"\x04txid\x18\x01 \x01(\tR\x04txid\"h\n" +
+	"\x04txid\x18\x01 \x01(\tR\x04txid\"\x94\x01\n" +
 	"\x12ListUnspentRequest\x12\x1b\n" +
 	"\tmin_confs\x18\x01 \x01(\x05R\bminConfs\x12\x1b\n" +
 	"\tmax_confs\x18\x02 \x01(\x05R\bmaxConfs\x12\x18\n" +
-	"\aaccount\x18\x03 \x01(\tR\aaccount\"8\n" +
+	"\aaccount\x18\x03 \x01(\tR\aaccount\x12*\n" +
+	"\x10include_immature\x18\xe9\a \x01(\bR\x0fincludeImmature\"8\n" +
 	"\x13ListUnspentResponse\x12!\n" +
 	"\x05utxos\x18\x01 \x03(\v2\v.lnrpc.UtxoR\x05utxos\"U\n" +
 	"\x11NewAddressRequest\x12&\n" +
