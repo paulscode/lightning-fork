@@ -1,6 +1,9 @@
 package offerserve
 
 import (
+	"errors"
+
+	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/lightningnetwork/lnd/lnwire"
 	"github.com/lightningnetwork/lnd/routing"
 	"github.com/lightningnetwork/lnd/routing/route"
@@ -29,6 +32,29 @@ func FindPathsWithFallback(
 	routes, err = find(&direct)
 
 	return routes, err == nil, err
+}
+
+// ErrNoPathFromPeer is returned when no blinded payment path can start at
+// the peer a request for an offer without the node id came through.
+var ErrNoPathFromPeer = errors.New("no blinded payment path from the peer " +
+	"the request came through")
+
+// RoutesFrom keeps, of the blinded routes found for an offer without the node
+// id, the first that starts at via, the peer the request came through, and
+// reaches this node in one real hop: a payer who knows via learns nothing
+// new from it. One only: a second, over another channel with via, would show
+// how many there are.
+func RoutesFrom(routes []*route.Route, via *btcec.PublicKey) ([]*route.Route,
+	error) {
+
+	want := route.NewVertex(via)
+	for _, r := range routes {
+		if r.SourcePubKey == want && len(r.Hops) == 1 {
+			return []*route.Route{r}, nil
+		}
+	}
+
+	return nil, ErrNoPathFromPeer
 }
 
 // PeerChannel is one of this node's channels as an offer invoice's paths see

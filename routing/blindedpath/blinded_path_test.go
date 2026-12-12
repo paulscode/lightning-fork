@@ -1268,3 +1268,45 @@ func decryptAndDecodeHopData(t *testing.T, priv *btcec.PrivateKey,
 
 	return routeData, nextEphem
 }
+
+// TestCoarsenPolicy checks that coarsened values are rounded only the ways
+// the hop still accepts.
+func TestCoarsenPolicy(t *testing.T) {
+	t.Parallel()
+
+	p := &BlindedHopPolicy{
+		CLTVExpiryDelta: 41,
+		FeeRate:         1,
+		BaseFee:         1001,
+		MinHTLCMsat:     1001,
+		MaxHTLCMsat:     990_000_000,
+	}
+	c := CoarsenPolicy(p, 0)
+	require.Equal(t, &BlindedHopPolicy{
+		CLTVExpiryDelta: 60,
+		FeeRate:         100,
+		BaseFee:         2000,
+		MinHTLCMsat:     1024,
+		MaxHTLCMsat:     536_870_912,
+	}, c)
+
+	// Exact multiples and zeros stay.
+	c = CoarsenPolicy(&BlindedHopPolicy{
+		CLTVExpiryDelta: 80, FeeRate: 0, BaseFee: 0,
+	}, 0)
+	require.Equal(t, &BlindedHopPolicy{CLTVExpiryDelta: 80}, c)
+
+	// The minimum is capped by the amount to be paid, never below the
+	// hop's own.
+	c = CoarsenPolicy(p, 1010)
+	require.Equal(t, lnwire.MilliSatoshi(1010), c.MinHTLCMsat)
+	c = CoarsenPolicy(p, 900)
+	require.Equal(t, lnwire.MilliSatoshi(1001), c.MinHTLCMsat)
+
+	// Bounds that would cross keep their values.
+	c = CoarsenPolicy(&BlindedHopPolicy{
+		MinHTLCMsat: 1001, MaxHTLCMsat: 1020,
+	}, 0)
+	require.Equal(t, lnwire.MilliSatoshi(1001), c.MinHTLCMsat)
+	require.Equal(t, lnwire.MilliSatoshi(1020), c.MaxHTLCMsat)
+}

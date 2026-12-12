@@ -497,6 +497,12 @@ func (m *Manager) CreateOffer(ctx context.Context,
 		if err != nil {
 			return nil, false, fmt.Errorf("offer paths: %w", err)
 		}
+		// An offer without the node id gets one path. Each path
+		// starts at a peer of this node, and two or more would name
+		// as many of its neighbours: few nodes neighbour them all.
+		if params.NoIssuerID && len(paths) > 1 {
+			paths = paths[:1]
+		}
 		if len(paths) > 0 {
 			offer.OfferPaths = tlv.SomeRecordT(
 				tlv.NewRecordT[tlv.TlvType16](

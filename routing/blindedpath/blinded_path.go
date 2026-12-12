@@ -767,6 +767,60 @@ type BlindedHopPolicy struct {
 	MaxHTLCMsat     lnwire.MilliSatoshi
 }
 
+// CoarsenPolicy rounds a hop's policy to coarse steps, for a path whose
+// introduction node a payer knows and whose values would otherwise show
+// which of that node's channels leads on: the base fee up to a multiple of
+// 1000 msat, the fee rate up to a multiple of 100 ppm, the CLTV delta up to
+// a multiple of 20 blocks, the minimum HTLC up to a power of two (but no
+// higher than maxMin, the amount to be paid, when that is set), and the
+// maximum HTLC down to a power of two, no lower than the minimum. Each is
+// rounded the way that the hop still accepts: it is paid more, given more
+// time, and sent no less than it asks or more than it allows.
+func CoarsenPolicy(policy *BlindedHopPolicy,
+	maxMin lnwire.MilliSatoshi) *BlindedHopPolicy {
+
+	c := *policy
+	c.BaseFee = roundUpTo(c.BaseFee, 1000)
+	c.FeeRate = uint32(roundUpTo(uint64(c.FeeRate), 100))
+	if cltv := roundUpTo(uint64(c.CLTVExpiryDelta), 20); cltv <= 0xffff {
+		c.CLTVExpiryDelta = uint16(cltv)
+	}
+	if c.MinHTLCMsat > 0 {
+		minHTLC := lnwire.MilliSatoshi(1)
+		for minHTLC < c.MinHTLCMsat {
+			minHTLC <<= 1
+		}
+		if maxMin > 0 && minHTLC > maxMin {
+			minHTLC = max(maxMin, c.MinHTLCMsat)
+		}
+		c.MinHTLCMsat = minHTLC
+	}
+	if c.MaxHTLCMsat > 0 {
+		maxHTLC := lnwire.MilliSatoshi(1)
+		for maxHTLC<<1 <= c.MaxHTLCMsat {
+			maxHTLC <<= 1
+		}
+		c.MaxHTLCMsat = maxHTLC
+	}
+
+	// Rounded past each other: the HTLC bounds stay as they were.
+	if c.MinHTLCMsat > c.MaxHTLCMsat {
+		c.MinHTLCMsat = policy.MinHTLCMsat
+		c.MaxHTLCMsat = policy.MaxHTLCMsat
+	}
+
+	return &c
+}
+
+// roundUpTo rounds v up to a multiple of step.
+func roundUpTo[T ~uint64 | ~uint32](v, step T) T {
+	if r := v % step; r != 0 {
+		return v + step - r
+	}
+
+	return v
+}
+
 // AddPolicyBuffer constructs the bufferedChanPolicies for a path hop by taking
 // its actual policy values and multiplying them by the given multipliers.
 // The base fee, fee rate and minimum HTLC msat values are adjusted via the

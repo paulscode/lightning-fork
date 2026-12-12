@@ -195,6 +195,11 @@ type BlindedPathConfig struct {
 	// dummy hops in a blinded path in the case where they cant be derived
 	// through other means.
 	DefaultDummyHopPolicy *blindedpath.BlindedHopPolicy
+
+	// CoarsePolicies rounds each hop's buffered policy to coarse steps
+	// (see blindedpath.CoarsenPolicy), so that the path's values don't
+	// show which of its introduction node's channels it takes.
+	CoarsePolicies bool
 }
 
 // paymentHashAndPreimage returns the payment hash and preimage for this invoice
@@ -570,10 +575,18 @@ func AddInvoice(ctx context.Context, cfg *AddInvoiceConfig,
 					*blindedpath.BlindedHopPolicy, error) {
 
 					//nolint:ll
-					return blindedpath.AddPolicyBuffer(
+					buffered, err := blindedpath.AddPolicyBuffer(
 						p, blindCfg.RoutePolicyIncrMultiplier,
 						blindCfg.RoutePolicyDecrMultiplier,
 					)
+					if err != nil || !blindCfg.CoarsePolicies {
+						return buffered, err
+					}
+
+					//nolint:ll
+					return blindedpath.CoarsenPolicy(
+						buffered, invoice.Value,
+					), nil
 				},
 				MinNumHops:            blindCfg.MinNumPathHops,
 				DefaultDummyHopPolicy: blindCfg.DefaultDummyHopPolicy,

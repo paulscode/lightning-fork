@@ -64,6 +64,9 @@ type network struct {
 	sent    []sent
 	connect []route.Vertex
 
+	// skipped records each send's skipped transmissions.
+	skipped []int
+
 	// deafOnConnect makes the next connected node not speak onion
 	// messages.
 	deafOnConnect bool
@@ -177,6 +180,13 @@ func (n *network) messenger(nd *node, opts ...func(*Config)) (*Messenger,
 	cfg := Config{
 		NodeKey: nd.pub(),
 		Graph:   graph{n},
+		SkipDelay: func(_ context.Context, k int) error {
+			n.mu.Lock()
+			defer n.mu.Unlock()
+			n.skipped = append(n.skipped, k)
+
+			return nil
+		},
 		FetchChannelEdge: func(_ context.Context,
 			scid uint64) (*models.ChannelEdgeInfo, error) {
 
@@ -1277,8 +1287,10 @@ func TestNewRequirements(t *testing.T) {
 
 // TestFirstHop covers sends that may leave only through one peer: they
 // don't go straight to a reply path's introduction node just because it is
-// connected to us, a path through us is not shortened, and with no route
-// from that peer nothing is sent.
+// connected to us; where the route comes to us, the message carries on from
+// here as a forwarding node would send it, so nothing downstream shows
+// whether we are that node; and with no route from that peer nothing is
+// sent.
 func TestFirstHop(t *testing.T) {
 	t.Parallel()
 
@@ -1320,10 +1332,11 @@ func TestFirstHop(t *testing.T) {
 	require.Equal(t, [][33]byte{in.id(), prober.id()}, d.hops)
 	require.Equal(t, in.id(), d.from)
 	require.Equal(t, []byte{0xa1}, d.pathID(t, prober))
+	require.Empty(t, nw.skipped)
 
-	// A reply path that starts at us goes out to in and comes back, as
-	// through any other introduction node, rather than being handled
-	// here.
+	// A reply path that starts at us: we handle our hop and hand the
+	// message to the next node, as the introduction node would, after
+	// waiting for the two transmissions left out.
 	i, _ := nw.messenger(in)
 	viaUs, err := i.BuildReplyPath(ctx, []byte{0xa3})
 	require.NoError(t, err)
@@ -1334,8 +1347,26 @@ func TestFirstHop(t *testing.T) {
 		payload(TypeInvoice, []byte{3}), nil, FirstHop(in.pub()))
 	require.NoError(t, err)
 	d = nw.route()
-	require.Equal(t, [][33]byte{in.id(), us.id(), in.id()}, d.hops)
+	require.Equal(t, [][33]byte{in.id()}, d.hops)
+	require.Equal(t, us.id(), d.from)
 	require.Equal(t, []byte{0xa3}, d.pathID(t, in))
+	require.Equal(t, []int{2}, nw.skipped)
+
+	// A reply path starting at a node the route from in reaches only
+	// through us: it leaves from here, and the node sees it come from
+	// us, as it would from any node in our place.
+	leaf := nw.newNode()
+	l, _ := nw.messenger(leaf)
+	toLeaf, err := l.BuildReplyPath(ctx, []byte{0xa4})
+	require.NoError(t, err)
+	nw.peer(us, leaf, true)
+	err = s.Send(ctx, Destination{Path: toLeaf},
+		payload(TypeInvoice, []byte{4}), nil, FirstHop(in.pub()))
+	require.NoError(t, err)
+	d = nw.route()
+	require.Equal(t, [][33]byte{leaf.id()}, d.hops)
+	require.Equal(t, us.id(), d.from)
+	require.Equal(t, []int{2, 2}, nw.skipped)
 
 	// No route from in to the stray: nothing is sent, not even straight
 	// to the stray, and nothing is dialled.
@@ -1343,7 +1374,7 @@ func TestFirstHop(t *testing.T) {
 	before := len(nw.sent)
 	nw.mu.Unlock()
 	err = s.Send(ctx, Destination{Path: toStray},
-		payload(TypeInvoice, []byte{4}), nil, FirstHop(in.pub()),
+		payload(TypeInvoice, []byte{5}), nil, FirstHop(in.pub()),
 		AllowConnect())
 	require.ErrorIs(t, err, ErrUnreachable)
 	nw.mu.Lock()

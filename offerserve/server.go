@@ -166,12 +166,15 @@ type Config struct {
 	// AddInvoice creates a Lightning invoice with blinded payment paths
 	// for the amount, payable for expiry.
 	//
-	// private asks for payment paths that don't start at this node, with
-	// no fallback to one that does: the invoice is for an offer that
-	// leaves the node id out, and a path starting here would name it.
+	// via, when set, is the peer the request came through, for an offer
+	// that leaves the node id out: the invoice's payment paths then start
+	// at that peer, which the payer knows already, and reach this node in
+	// one real hop, with their values rounded so they don't show which
+	// channel; nothing else is tried, as any other start would tell the
+	// payer another of this node's neighbours, or this node itself.
 	AddInvoice func(ctx context.Context, amountMsat uint64,
 		description string, expiry time.Duration,
-		private bool) (*CreatedInvoice, error)
+		via *btcec.PublicKey) (*CreatedInvoice, error)
 
 	// InvoiceSettled reports whether the registry's invoice with the
 	// payment hash was settled, for pruning records of invoices that
@@ -231,6 +234,23 @@ type Server struct {
 	// peers holds a limiter per peer that has sent requests.
 	peers *lru.Cache[[33]byte, *peerLimiter]
 
+	// paths holds the limiters for requests that came over one of our
+	// blinded paths, by the hash of the path id, in place of the
+	// sending peer's: those requests all come from the path's
+	// introduction node, and traffic from that peer that didn't come over
+	// the path must not use up their budget, or a prober could tell from
+	// the path's requests being refused that it had reached the issuer.
+	// Only our own path ids make entries, so traffic from elsewhere
+	// can't push these out either.
+	paths *lru.Cache[[32]byte, *peerLimiter]
+
+	// hidden holds, for each offer that leaves the node id out, the
+	// limits and cache its requests use in place of the node's shared
+	// ones, so that nothing done through other offers, or through any
+	// other way into the node, shows in how its requests are answered.
+	// Guarded by payableMu.
+	hidden map[offers.OfferID]*hiddenPool
+
 	// offers holds a limiter per offer that has been asked for invoices.
 	offers *lru.Cache[offers.OfferID, *offerLimiter]
 
@@ -261,10 +281,26 @@ type peerLimiter struct {
 	// shed. So the first one over the limit is answered and the rest are
 	// dropped as before.
 	notices *rate.Limiter
+
+	// errs, for a path's limiter, bounds the invoice_errors sent for
+	// requests over that path, in place of the node's shared bound.
+	errs *rate.Limiter
 }
 
 // Size implements lru.CacheableValue.
 func (p *peerLimiter) Size() (uint64, error) { return 1, nil }
+
+// hiddenPool is what an offer without the node id has to itself: its rate
+// limit, its invoices still payable, and its recent answers.
+type hiddenPool struct {
+	limiter *rate.Limiter
+	payable []time.Time
+	recent  *lru.Cache[[32]byte, *recentInvoice]
+}
+
+// hiddenRecent is how many recent requests are remembered for each offer
+// without the node id.
+const hiddenRecent = 200
 
 // offerLimiter is one offer's rate limiter.
 type offerLimiter struct {
@@ -334,6 +370,8 @@ func New(cfg Config) (*Server, error) {
 		),
 		errLimiter: rate.NewLimiter(errorsPerSecond, errorBurst),
 		peers:      lru.NewCache[[33]byte, *peerLimiter](peerLimiters),
+		paths:      lru.NewCache[[32]byte, *peerLimiter](peerLimiters),
+		hidden:     make(map[offers.OfferID]*hiddenPool),
 		offers: lru.NewCache[offers.OfferID, *offerLimiter](
 			offerLimiters,
 		),
@@ -370,20 +408,26 @@ func (s *Server) Stop() error {
 
 // noticeRateLimited reports whether this peer should be told, this time, that
 // its request was dropped for rate limiting.
-func (s *Server) noticeRateLimited(peer [33]byte) bool {
-	l, err := s.peers.Get(peer)
-	if err != nil || l.notices == nil {
+func (s *Server) noticeRateLimited(msg *onionmsg.Inbound) bool {
+	l := s.limiterFor(msg)
+	if l.notices == nil {
 		return false
 	}
 
 	return l.notices.Allow()
 }
 
-// allowPeer applies the per-peer limit.
-func (s *Server) allowPeer(peer [33]byte) bool {
-	l, err := s.peers.Get(peer)
-	if err != nil {
-		l = &peerLimiter{
+// allowPeer applies the per-peer limit: the sending peer's, or for a
+// request that came over one of our blinded paths, that path's.
+func (s *Server) allowPeer(msg *onionmsg.Inbound) bool {
+	return s.limiterFor(msg).limiter.Allow()
+}
+
+// limiterFor returns the limiter a request is held to, made if need be: its
+// path's, when it came over one of ours, otherwise its peer's.
+func (s *Server) limiterFor(msg *onionmsg.Inbound) *peerLimiter {
+	fresh := func() *peerLimiter {
+		return &peerLimiter{
 			limiter: rate.NewLimiter(
 				rate.Limit(s.cfg.PeerRequestsPerSecond),
 				s.cfg.PeerRequestBurst,
@@ -392,10 +436,110 @@ func (s *Server) allowPeer(peer [33]byte) bool {
 				rate.Every(noticeInterval), 1,
 			),
 		}
-		_, _ = s.peers.Put(peer, l)
+	}
+	if len(msg.PathID) > 0 {
+		key := sha256.Sum256(msg.PathID)
+		l, err := s.paths.Get(key)
+		if err != nil {
+			l = fresh()
+			l.errs = rate.NewLimiter(errorsPerSecond, errorBurst)
+			_, _ = s.paths.Put(key, l)
+		}
+
+		return l
+	}
+	l, err := s.peers.Get(msg.Peer)
+	if err != nil {
+		l = fresh()
+		_, _ = s.peers.Put(msg.Peer, l)
 	}
 
-	return l.limiter.Allow()
+	return l
+}
+
+// hiddenPoolFor returns an offer without the node id's own pool, made if
+// need be. The caller holds payableMu.
+func (s *Server) hiddenPoolFor(id offers.OfferID) *hiddenPool {
+	p, ok := s.hidden[id]
+	if !ok {
+		p = &hiddenPool{
+			limiter: rate.NewLimiter(
+				rate.Limit(s.cfg.OfferRequestsPerSecond),
+				s.cfg.OfferRequestBurst,
+			),
+			recent: lru.NewCache[[32]byte, *recentInvoice](
+				hiddenRecent,
+			),
+		}
+		s.hidden[id] = p
+	}
+
+	return p
+}
+
+// recentFor returns the cache of recent answers a request's offer uses.
+func (s *Server) recentFor(id offers.OfferID,
+	hidden bool) *lru.Cache[[32]byte, *recentInvoice] {
+
+	if !hidden {
+		return s.recent
+	}
+	s.payableMu.Lock()
+	defer s.payableMu.Unlock()
+
+	return s.hiddenPoolFor(id).recent
+}
+
+// issuedHidden reports whether an issued invoice is for an offer without
+// the node id, from the invoice itself, which repeats the offer's fields.
+func issuedHidden(inv *offers.IssuedInvoice) bool {
+	_, data, err := bolt12.Decode(inv.Bolt12)
+	if err != nil {
+		return false
+	}
+	decoded, err := bolt12.DecodeInvoice(data)
+	if err != nil {
+		return false
+	}
+
+	return !decoded.OfferIssuerID.IsSome()
+}
+
+// reserveHidden is reserve for an offer without the node id. The caller
+// holds payableMu.
+func (s *Server) reserveHidden(id offers.OfferID, now time.Time) (func(),
+	error) {
+
+	p := s.hiddenPoolFor(id)
+	keep := p.payable[:0]
+	for _, expiry := range p.payable {
+		if expiry.After(now) {
+			keep = append(keep, expiry)
+		}
+	}
+	p.payable = keep
+	if len(p.payable) >= s.cfg.MaxPayableInvoices {
+		return nil, fmt.Errorf("%w: %d invoices still payable for "+
+			"offer %v", errRateLimited, s.cfg.MaxPayableInvoices, id)
+	}
+	if !p.limiter.Allow() {
+		return nil, fmt.Errorf("%w: offer %v", errRateLimited, id)
+	}
+	expiry := now.Add(s.cfg.InvoiceExpiry)
+	p.payable = append(p.payable, expiry)
+
+	return func() {
+		s.payableMu.Lock()
+		defer s.payableMu.Unlock()
+
+		for i, e := range p.payable {
+			if e.Equal(expiry) {
+				p.payable = append(p.payable[:i], p.payable[i+1:]...)
+
+				return
+			}
+		}
+	}, nil
 }
 
 // loadPayable counts the issued invoices that may still be payable, so the
@@ -413,9 +557,16 @@ func (s *Server) loadPayable() {
 	defer s.payableMu.Unlock()
 	for _, inv := range issued {
 		expiry := inv.CreatedAt.Add(s.cfg.InvoiceExpiry)
-		if expiry.After(now) {
-			s.payable = append(s.payable, expiry)
+		if !expiry.After(now) {
+			continue
 		}
+		if issuedHidden(inv) {
+			p := s.hiddenPoolFor(inv.OfferID)
+			p.payable = append(p.payable, expiry)
+
+			continue
+		}
+		s.payable = append(s.payable, expiry)
 	}
 }
 
@@ -426,11 +577,19 @@ func (s *Server) loadPayable() {
 // place in the bound at once, so requests handled at the same time cannot
 // together pass it; the returned function gives the place back if no invoice
 // is made.
-func (s *Server) reserve(id offers.OfferID) (func(), error) {
+//
+// An offer without the node id is held to limits of its own instead: its
+// own bound on payable invoices and its own rate, with nothing shared with
+// the node's other offers, so no use of those can be seen in its answers.
+func (s *Server) reserve(id offers.OfferID, hidden bool) (func(), error) {
 	now := s.cfg.Clock.Now()
 
 	s.payableMu.Lock()
 	defer s.payableMu.Unlock()
+
+	if hidden {
+		return s.reserveHidden(id, now)
+	}
 
 	keep := s.payable[:0]
 	for _, expiry := range s.payable {
@@ -554,7 +713,7 @@ func (s *Server) Handle(ctx context.Context, msg *onionmsg.Inbound) {
 	// limits shared with others are applied in answer, once the request
 	// is known to be valid and to need a new invoice, so that neither
 	// garbage nor a repeated request can use them up.
-	if !s.allowPeer(msg.Peer) {
+	if !s.allowPeer(msg) {
 		s.rateLimited(ctx, msg, errRateLimited)
 
 		return
@@ -657,7 +816,7 @@ func (s *Server) rateLimited(ctx context.Context, msg *onionmsg.Inbound,
 	// whole timeout for something decided here in microseconds. One
 	// invoice_error turns that into an immediate, legible failure. The
 	// notice limiter keeps this from answering a flood.
-	if s.noticeRateLimited(msg.Peer) {
+	if s.noticeRateLimited(msg) {
 		s.sendError(ctx, msg, "rate limited: too many invoice "+
 			"requests, try again shortly")
 	}
@@ -735,11 +894,16 @@ func (s *Server) answer(ctx context.Context,
 		return nil, reject("offer is not available", err)
 	}
 
+	// The request matched the offer, so it says truly whether the offer
+	// names the node.
+	hidden := !ir.OfferIssuerID.IsSome()
+
 	// The same request again, over the same path, gets the same invoice
 	// while it lasts. The path is part of the key: for an offer without
 	// the node id the invoice is signed as the node's blinded id on that
 	// path, so another path needs its own.
-	if cached, err := s.recent.Get(key); err == nil &&
+	recent := s.recentFor(record.ID, hidden)
+	if cached, err := recent.Get(key); err == nil &&
 		s.cfg.Clock.Now().Before(cached.expiry) {
 
 		return cached.encoded, nil
@@ -747,7 +911,6 @@ func (s *Server) answer(ctx context.Context,
 
 	// An offer without the node id needs the blinded signer; refused
 	// before any invoice is made for it.
-	hidden := !ir.OfferIssuerID.IsSome()
 	if hidden && s.cfg.BlindedSigner == nil {
 		return nil, reject("cannot issue an invoice right now",
 			ErrNoBlindedSigner)
@@ -759,12 +922,21 @@ func (s *Server) answer(ctx context.Context,
 	}
 	quantity := uint64(ir.InvreqQuantity.ValOpt().UnwrapOr(0))
 
-	release, err := s.reserve(record.ID)
+	release, err := s.reserve(record.ID, hidden)
 	if err != nil {
 		return nil, err
 	}
+	var via *btcec.PublicKey
+	if hidden {
+		via, err = btcec.ParsePubKey(msg.Peer[:])
+		if err != nil {
+			release()
+
+			return nil, fmt.Errorf("peer key: %w", err)
+		}
+	}
 	created, err := s.cfg.AddInvoice(
-		ctx, amount, record.Description, s.cfg.InvoiceExpiry, hidden,
+		ctx, amount, record.Description, s.cfg.InvoiceExpiry, via,
 	)
 	if err != nil {
 		release()
@@ -815,7 +987,7 @@ func (s *Server) answer(ctx context.Context,
 	if err := s.cfg.Manager.CountInvoice(record.ID); err != nil {
 		log.Errorf("Counting invoice for offer %v: %v", record.ID, err)
 	}
-	_, _ = s.recent.Put(key, &recentInvoice{
+	_, _ = recent.Put(key, &recentInvoice{
 		encoded: encoded,
 		expiry:  created.CreatedAt.Add(created.Expiry),
 	})
@@ -1017,7 +1189,11 @@ func (s *Server) sendError(ctx context.Context, msg *onionmsg.Inbound,
 	if msg.ReplyPath == nil {
 		return
 	}
-	if !s.errLimiter.Allow() {
+	allow := s.errLimiter.Allow
+	if len(msg.PathID) > 0 {
+		allow = s.limiterFor(msg).errs.Allow
+	}
+	if !allow() {
 		log.Debugf("Not telling peer %x %q: too many invoice errors",
 			msg.Peer, text)
 

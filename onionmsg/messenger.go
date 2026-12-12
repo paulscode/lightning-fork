@@ -13,6 +13,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	mrand "math/rand/v2"
 	"net"
 	"sync"
 	"time"
@@ -141,6 +142,10 @@ type Config struct {
 	// MaxPaths is how many paths an offer gets; zero means
 	// DefaultMaxPaths.
 	MaxPaths int
+
+	// SkipDelay waits before a send whose route was cut short at this
+	// node, for the n transmissions left out. Nil means SkipDelay.
+	SkipDelay func(ctx context.Context, n int) error
 }
 
 // Destination is where a message goes: a node by id, or a blinded path.
@@ -169,10 +174,10 @@ type sendOptions struct {
 // the path's introduction node, which the sender already knows, a reply
 // shows nothing new. Routed the usual way, it could leave straight
 // through the reply path's introduction node whenever that node is
-// connected to us, and its owner would see which node answered. For the
-// same reason a reply path that starts at this node is not shortened by
-// handling our own hop locally: the message goes out to the peer and comes
-// back, as it would through any other node.
+// connected to us, and its owner would see which node answered. Where the
+// route from that peer, or the reply path, comes to this node, the message
+// carries on from here as a forwarding node would send it on, so nothing
+// downstream changes with whether we are that node.
 func FirstHop(pub *btcec.PublicKey) SendOption {
 	return func(o *sendOptions) { o.firstHop = pub }
 }
@@ -282,6 +287,9 @@ func New(cfg Config) (*Messenger, error) {
 	}
 	if cfg.MaxHops <= 0 {
 		cfg.MaxHops = DefaultMaxHops
+	}
+	if cfg.SkipDelay == nil {
+		cfg.SkipDelay = SkipDelay
 	}
 	if cfg.MaxPaths <= 0 {
 		cfg.MaxPaths = DefaultMaxPaths
@@ -850,10 +858,44 @@ func (m *Messenger) Send(ctx context.Context, dest Destination,
 		return err
 	}
 
+	// A route cut short at this node would arrive sooner than one that
+	// went the whole way, which a recipient timing replies could see.
+	// Wait roughly what the skipped transmissions would have taken. This
+	// blurs the difference; it can't remove it.
+	if s.skipped > 0 {
+		if err := m.cfg.SkipDelay(ctx, s.skipped); err != nil {
+			return err
+		}
+	}
+
 	var peer [33]byte
 	copy(peer[:], first.SerializeCompressed())
 
 	return m.cfg.SendToPeer(ctx, peer, full.BlindingPoint, onion)
+}
+
+// skippedHopDelay bounds the wait for each transmission a route cut short at
+// this node left out.
+var skippedHopDelay = [2]time.Duration{
+	50 * time.Millisecond, 300 * time.Millisecond,
+}
+
+// SkipDelay waits a random time in the skippedHopDelay range for each of n
+// skipped transmissions. It is the default Config.SkipDelay.
+func SkipDelay(ctx context.Context, n int) error {
+	lo, hi := skippedHopDelay[0], skippedHopDelay[1]
+	var wait time.Duration
+	for i := 0; i < n; i++ {
+		wait += lo + time.Duration(mrand.Int64N(int64(hi-lo)+1))
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // buildOnion wraps a path into an onion packet, at the regular size when
@@ -896,6 +938,11 @@ type sender struct {
 	// firstHop, when set, is the only peer the message may leave
 	// through. See FirstHop.
 	firstHop *btcec.PublicKey
+
+	// skipped counts the transmissions a fixed-first-hop route left out
+	// by carrying on from this node, for the send to wait about as long
+	// as they would have taken.
+	skipped int
 }
 
 // pathToNode builds the blinded path for a message to a node by id: a
@@ -958,10 +1005,8 @@ func (s *sender) pathToBlindedPath(ctx context.Context,
 
 	// When we are the path's introduction node, the recipient is a peer
 	// of ours who built the path through us: process our own hop and
-	// send from the next one. Not with a fixed first hop, where the
-	// message goes out and comes back through us like through any other
-	// introduction node.
-	if intro.IsEqual(s.m.cfg.NodeKey) && s.firstHop == nil {
+	// send from the next one.
+	if intro.IsEqual(s.m.cfg.NodeKey) {
 		recv, err = s.m.peelOwnHop(ctx, recv)
 		if err != nil {
 			return nil, nil, false, err
@@ -969,6 +1014,24 @@ func (s *sender) pathToBlindedPath(ctx context.Context,
 		intro = recv.IntroductionPoint
 		if intro.IsEqual(s.m.cfg.NodeKey) {
 			return nil, nil, false, ErrDestinationIsSelf
+		}
+
+		// With a fixed first hop, we do what any node at the start
+		// of the path would: hand the message to the next node
+		// straight away, or drop it when that node isn't a peer.
+		// The next node then sees it come from the path's
+		// introduction node whether or not that node is us.
+		if s.firstHop != nil {
+			if !s.isPeer(intro) {
+				return nil, nil, false, fmt.Errorf("%w: next "+
+					"node %x is not a peer", ErrUnreachable,
+					intro.SerializeCompressed())
+			}
+
+			// Out to the first hop and back.
+			s.skipped = 2
+
+			return recv, intro, len(recv.BlindedHops) == 1, nil
 		}
 	}
 	hops, err := s.routeTo(ctx, intro)
@@ -1178,8 +1241,13 @@ func (s *sender) routeTo(ctx context.Context,
 
 // routeFrom is routeTo with the first hop fixed: the peer itself when it is
 // the destination, otherwise the peer followed by the graph's shortest
-// route from it. The route may end at this node, when the destination is
-// us, but not pass through it. It never dials.
+// route from it, searched over the whole graph, this node included. When
+// that route passes through us, the part up to us is skipped and the
+// message leaves from here to the node after us, as it would were it
+// forwarded along the route: whoever is downstream sees the same thing
+// whether or not we are that hop, and the message is lost exactly when a
+// forwarding node would lose it, when the node after us isn't a peer. It
+// never dials.
 func (s *sender) routeFrom(ctx context.Context, first,
 	dest *btcec.PublicKey) ([]*btcec.PublicKey, error) {
 
@@ -1198,12 +1266,32 @@ func (s *sender) routeFrom(ctx context.Context, first,
 	if err != nil {
 		return nil, err
 	}
-	if len(rest) == 0 || s.passesThroughUs(rest[:len(rest)-1]) {
+	if len(rest) == 0 {
 		return nil, fmt.Errorf("%w: no route from the first hop %x",
 			ErrUnreachable, first.SerializeCompressed())
 	}
+	hops := append([]*btcec.PublicKey{first}, rest...)
+	for i := len(hops) - 1; i >= 0; i-- {
+		if !hops[i].IsEqual(s.m.cfg.NodeKey) {
+			continue
+		}
+		after := hops[i+1:]
+		if len(after) == 0 {
+			return nil, ErrDestinationIsSelf
+		}
+		if !s.isPeer(after[0]) {
+			return nil, fmt.Errorf("%w: next node %x after us is "+
+				"not a peer", ErrUnreachable,
+				after[0].SerializeCompressed())
+		}
 
-	return append([]*btcec.PublicKey{first}, rest...), nil
+		// From us to the first hop, and on to us again.
+		s.skipped = i + 1
+
+		return after, nil
+	}
+
+	return hops, nil
 }
 
 // passesThroughUs reports whether a route has this node on it.
