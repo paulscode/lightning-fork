@@ -167,13 +167,18 @@ func TestLoaderWalletsUseRelayMaturity(t *testing.T) {
 	// Past consensus for both, short of relay for both.
 	check(rolling+150, 3_000_000)
 
+	// One block short of it, both are held: a spend couldn't go in the
+	// next block yet.
+	check(before+6480-2, 3_000_000)
+
 	// The earlier coinbase reaches 6480; the later one is held.
 	check(before+6480-1, 2_000_000)
 
 	// 6480 deep is not enough for a coinbase from 979919.
 	check(rolling+6480-1, 2_000_000)
 
-	// At 25920 it is mature too.
+	// Held one block short of 25920, mature at it.
+	check(rolling+25920-2, 2_000_000)
 	check(rolling+25920-1, 0)
 }
 

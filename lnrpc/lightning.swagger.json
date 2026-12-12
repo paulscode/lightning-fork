@@ -3034,7 +3034,7 @@
           },
           {
             "name": "include_immature",
-            "description": "Also list the wallet's coinbase outputs that are not yet deep enough\nto be spent, marked immature_coinbase, after the spendable ones. They\nare left out otherwise, as every listed output is taken to be\nspendable. They are listed whatever min_confs and max_confs say, and\nnot when an account is given.",
+            "description": "Also list the wallet's coinbase outputs that are not yet deep enough\nto be spent, marked immature_coinbase, after the spendable ones. They\nare left out otherwise, as every listed output is taken to be\nspendable. They are listed whatever min_confs and max_confs say. It\ncan't be combined with an account.",
             "in": "query",
             "required": false,
             "type": "boolean"
