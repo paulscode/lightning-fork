@@ -1451,6 +1451,7 @@ func newServer(ctx context.Context, cfg *Config, listenAddrs []net.Addr,
 
 			return s.graphBuilder.AddEdge(ctx, edge)
 		},
+		SendingCap: s.sendingCap,
 	}
 
 	utxnStore, err := contractcourt.NewNurseryStore(
@@ -6590,6 +6591,27 @@ func requiredRemoteMaxValue(chanAmt btcutil.Amount) lnwire.MilliSatoshi {
 	// bandwidth of the channel, minus our required reserve.
 	reserve := lnwire.NewMSatFromSatoshis(chanAmt / 100)
 	return lnwire.NewMSatFromSatoshis(chanAmt) - reserve
+}
+
+// sendingCap is the max in-flight value our new HTLCs on a channel keep to on
+// its current connection, from its link (htlcswitch's LimitsInForce); false
+// when it has no link.
+func (s *server) sendingCap(ch *channeldb.OpenChannel) (lnwire.MilliSatoshi,
+	bool) {
+
+	link, err := s.htlcSwitch.GetLink(
+		lnwire.NewChanIDFromOutPoint(ch.FundingOutpoint),
+	)
+	if err != nil {
+		return 0, false
+	}
+	l, ok := link.(limitsInForce)
+	if !ok {
+		return 0, false
+	}
+	_, _, sendCap := l.LimitsInForce()
+
+	return sendCap, true
 }
 
 // spliceCapRaised brings a channel's channel_update htlc_maximum_msat that is
