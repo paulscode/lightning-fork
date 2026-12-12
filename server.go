@@ -6087,8 +6087,8 @@ func (s *server) deleteCanceledOfferInvoice(ctx context.Context,
 // path settings, whose paths are read back for the BOLT 12 invoice to
 // carry.
 func (s *server) addOfferInvoice(ctx context.Context, amountMsat uint64,
-	description string, expiry time.Duration) (*offerserve.CreatedInvoice,
-	error) {
+	description string, expiry time.Duration,
+	private bool) (*offerserve.CreatedInvoice, error) {
 
 	defaultDelta := s.cfg.Bitcoin.TimeLockDelta
 	blindCfg := s.cfg.Routing.BlindedPaths
@@ -6136,16 +6136,28 @@ func (s *server) addOfferInvoice(ctx context.Context, amountMsat uint64,
 			for _, peer := range s.unreceivablePeers(amt) {
 				r.NodeOmissionSet.Add(peer)
 			}
+			find := func(r *routing.BlindedPathRestrictions) (
+				[]*route.Route, error) {
+
+				return s.chanRouter.FindBlindedPaths(
+					selfNode, amt,
+					s.defaultMC.GetProbability, r,
+				)
+			}
+
+			// For an offer that leaves the node id out, a path
+			// starting at this node would name it: at least one
+			// real hop, and no fallback.
+			if private {
+				r.MinDistanceFromIntroNode = max(
+					r.MinDistanceFromIntroNode, 1,
+				)
+
+				return find(&r)
+			}
 
 			routes, fellBack, err := offerserve.FindPathsWithFallback(
-				func(r *routing.BlindedPathRestrictions) (
-					[]*route.Route, error) {
-
-					return s.chanRouter.FindBlindedPaths(
-						selfNode, amt,
-						s.defaultMC.GetProbability, r,
-					)
-				}, &r,
+				find, &r,
 			)
 			if fellBack {
 				srvrLog.Infof("No peer can start a blinded " +

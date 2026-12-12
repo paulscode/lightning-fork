@@ -90,9 +90,10 @@ type env struct {
 }
 
 type addCall struct {
-	amount uint64
-	desc   string
-	expiry time.Duration
+	amount  uint64
+	desc    string
+	expiry  time.Duration
+	private bool
 }
 
 func newEnv(t *testing.T) *env {
@@ -154,9 +155,12 @@ func newEnvOn(t *testing.T, chain [32]byte) *env {
 		Signer:        e.signer,
 		BlindedSigner: blinded,
 		AddInvoice: func(_ context.Context, amount uint64, desc string,
-			expiry time.Duration) (*CreatedInvoice, error) {
+			expiry time.Duration, private bool) (*CreatedInvoice,
+			error) {
 
-			e.added = append(e.added, addCall{amount, desc, expiry})
+			e.added = append(e.added, addCall{
+				amount, desc, expiry, private,
+			})
 			if e.addErr != nil {
 				return nil, e.addErr
 			}
@@ -795,9 +799,42 @@ func TestServeOfferWithoutIssuerID(t *testing.T) {
 	require.NotNil(t, nodeID)
 	require.True(t, nodeID.IsEqual(final))
 	require.False(t, nodeID.IsEqual(e.nodeKey.PubKey()))
+	require.True(t, e.added[len(e.added)-1].private,
+		"payment paths must not start at this node")
+
+	// The same request bytes not over the offer's paths get no answer,
+	// cached invoice or not: a reply would show which node issued it.
+	sent := len(e.msgr.sent)
+	replay := e.inbound(ir, nil, true)
+	e.server.Handle(ctx, replay)
+	replay = e.inbound(ir, []byte("other"), true)
+	replay.PathKey = path.LastEphemeralKey
+	e.server.Handle(ctx, replay)
+	require.Len(t, e.msgr.sent, sent)
+
+	// Over another of the offer's paths, the same bytes get an invoice
+	// signed for that path, not the cached one.
+	session2, err := btcec.NewPrivateKey()
+	require.NoError(t, err)
+	path2, err := sphinx.BuildBlindedPath(session2, []*sphinx.HopInfo{
+		{NodePub: peer.PubKey(), PlainText: []byte{1}},
+		{NodePub: e.nodeKey.PubKey(), PlainText: []byte{2}},
+	})
+	require.NoError(t, err)
+	added := len(e.added)
+	msg = e.inbound(ir, rec.PathSecret[:], true)
+	msg.PathKey = path2.LastEphemeralKey
+	e.server.Handle(ctx, msg)
+	require.Len(t, e.added, added+1)
+	inv = e.lastInvoice()
+	require.NoError(t, bolt12.VerifyInvoice(inv))
+	nodeID = inv.InvoiceNodeID.ValOpt().UnwrapOr(nil)
+	require.True(t, nodeID.IsEqual(path2.Path.BlindedHops[1].BlindedNodePub))
 
 	// Without a blinded signer (a remote signer), such a request gets no
-	// invoice, and such an offer can't be made.
+	// invoice, nothing is created for it, and such an offer can't be
+	// made.
+	added = len(e.added)
 	cfg := e.server.cfg
 	cfg.BlindedSigner = nil
 	cfg.Messenger = &fakeMessenger{}
@@ -807,9 +844,10 @@ func TestServeOfferWithoutIssuerID(t *testing.T) {
 	msg2 := e.inbound(ir2, rec.PathSecret[:], true)
 	msg2.PathKey = path.LastEphemeralKey
 	noBlind.Handle(ctx, msg2)
-	sent := cfg.Messenger.(*fakeMessenger).sent
-	require.Len(t, sent, 1)
-	require.Equal(t, onionmsg.TypeInvoiceError, sent[0].payload[0].TLVType)
+	errs := cfg.Messenger.(*fakeMessenger).sent
+	require.Len(t, errs, 1)
+	require.Equal(t, onionmsg.TypeInvoiceError, errs[0].payload[0].TLVType)
+	require.Len(t, e.added, added, "no invoice made for it")
 
 	_, _, err = e.manager.CreateOffer(ctx, offers.CreateParams{
 		Description: "hidden, no paths", NoIssuerID: true,

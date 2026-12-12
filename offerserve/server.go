@@ -165,9 +165,13 @@ type Config struct {
 
 	// AddInvoice creates a Lightning invoice with blinded payment paths
 	// for the amount, payable for expiry.
+	//
+	// private asks for payment paths that don't start at this node, with
+	// no fallback to one that does: the invoice is for an offer that
+	// leaves the node id out, and a path starting here would name it.
 	AddInvoice func(ctx context.Context, amountMsat uint64,
-		description string, expiry time.Duration) (*CreatedInvoice,
-		error)
+		description string, expiry time.Duration,
+		private bool) (*CreatedInvoice, error)
 
 	// InvoiceSettled reports whether the registry's invoice with the
 	// payment hash was settled, for pruning records of invoices that
@@ -621,7 +625,13 @@ func (s *Server) answer(ctx context.Context,
 
 	ir := msg.InvoiceRequest
 	raw := msg.Records[uint64(onionmsg.TypeInvoiceRequest)]
-	key := sha256.Sum256(raw)
+	h := sha256.New()
+	h.Write(raw)
+	if msg.PathKey != nil {
+		h.Write(msg.PathKey.SerializeCompressed())
+	}
+	var key [32]byte
+	copy(key[:], h.Sum(nil))
 
 	// The reader checks for our chain, including the signature.
 	err := bolt12.ValidateInvoiceRequestRead(
@@ -643,14 +653,10 @@ func (s *Server) answer(ctx context.Context,
 		return nil, reject("invalid invoice request", err)
 	}
 
-	// The same request again gets the same invoice, while it lasts.
-	if cached, err := s.recent.Get(key); err == nil &&
-		s.cfg.Clock.Now().Before(cached.expiry) {
-
-		return cached.encoded, nil
-	}
-
-	// The offer it is for, and whether it came the right way.
+	// The offer it is for, and whether it came the right way. Before the
+	// cache: a request that didn't come over the offer's paths must get
+	// no answer at all, or replaying a request's bytes to other nodes
+	// would show which one issued an offer that hides its node id.
 	record, _, err := s.cfg.Manager.OfferForRequest(ir, msg.PathID)
 	switch {
 	case err == nil:
@@ -669,6 +675,24 @@ func (s *Server) answer(ctx context.Context,
 		return nil, reject("offer is not available", err)
 	}
 
+	// The same request again, over the same path, gets the same invoice
+	// while it lasts. The path is part of the key: for an offer without
+	// the node id the invoice is signed as the node's blinded id on that
+	// path, so another path needs its own.
+	if cached, err := s.recent.Get(key); err == nil &&
+		s.cfg.Clock.Now().Before(cached.expiry) {
+
+		return cached.encoded, nil
+	}
+
+	// An offer without the node id needs the blinded signer; refused
+	// before any invoice is made for it.
+	hidden := !ir.OfferIssuerID.IsSome()
+	if hidden && s.cfg.BlindedSigner == nil {
+		return nil, reject("cannot issue an invoice right now",
+			ErrNoBlindedSigner)
+	}
+
 	amount, err := invoiceAmount(ir)
 	if err != nil {
 		return nil, reject(err.Error(), err)
@@ -680,7 +704,7 @@ func (s *Server) answer(ctx context.Context,
 		return nil, err
 	}
 	created, err := s.cfg.AddInvoice(
-		ctx, amount, record.Description, s.cfg.InvoiceExpiry,
+		ctx, amount, record.Description, s.cfg.InvoiceExpiry, hidden,
 	)
 	if err != nil {
 		release()
@@ -690,6 +714,8 @@ func (s *Server) answer(ctx context.Context,
 	}
 	inv, err := s.buildInvoice(ir, created, msg.PathKey)
 	if err != nil {
+		release()
+
 		return nil, reject("cannot issue an invoice right now",
 			fmt.Errorf("build invoice: %w", err))
 	}
