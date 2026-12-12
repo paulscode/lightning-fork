@@ -85,6 +85,20 @@ var (
 	ErrPathsConflict = errors.New("with-paths and no-paths exclude each " +
 		"other")
 
+	// ErrNoIssuerIDNeedsPaths is returned when an offer is to leave out
+	// its issuer id but cannot carry blinded paths: forbidden, or none can
+	// be built (no peer to start one at). Without paths it would name no
+	// way to reach the node at all.
+	ErrNoIssuerIDNeedsPaths = errors.New("an offer without the node id " +
+		"needs blinded paths, and none could be built")
+
+	// ErrNoIssuerIDUnsupported is returned when an offer is to leave out
+	// its issuer id on a node that cannot sign its invoices then: one
+	// whose node key is on a remote signer.
+	ErrNoIssuerIDUnsupported = errors.New("an offer without the node id " +
+		"needs the node key on this node to sign its invoices, not on " +
+		"a remote signer")
+
 	// ErrQuantityConflict is returned when a quantity maximum and "any
 	// quantity" are both asked for.
 	ErrQuantityConflict = errors.New("quantity-max and quantity-any " +
@@ -157,6 +171,11 @@ type Config struct {
 	// offers get blinded paths if a builder is available.
 	NodeReachable func() bool
 
+	// CanOmitIssuerID says this node can sign the invoices of an offer
+	// that leaves out offer_issuer_id (as its blinded node id on the
+	// path a request came over), which needs the node key here.
+	CanOmitIssuerID bool
+
 	// MaxOffers bounds how many offers the node keeps; zero means
 	// DefaultMaxOffers.
 	MaxOffers int
@@ -195,6 +214,12 @@ type CreateParams struct {
 	// set: paths only when the node is unreachable by id.
 	WithPaths bool
 	NoPaths   bool
+
+	// NoIssuerID leaves offer_issuer_id out, so the offer does not name
+	// the node: payers reach it only over its blinded paths, and each
+	// invoice is signed by the node's blinded id on the path its request
+	// came over (BOLT 12). Implies WithPaths.
+	NoIssuerID bool
 }
 
 // Manager mints, keeps and serves this node's offers.
@@ -381,6 +406,12 @@ func (m *Manager) CreateOffer(ctx context.Context,
 	if params.WithPaths && params.NoPaths {
 		return nil, false, ErrPathsConflict
 	}
+	if params.NoIssuerID && params.NoPaths {
+		return nil, false, ErrNoIssuerIDNeedsPaths
+	}
+	if params.NoIssuerID && !m.cfg.CanOmitIssuerID {
+		return nil, false, ErrNoIssuerIDUnsupported
+	}
 	if params.QuantityMax != 0 && params.QuantityAny {
 		return nil, false, ErrQuantityConflict
 	}
@@ -391,12 +422,6 @@ func (m *Manager) CreateOffer(ctx context.Context,
 				Chains: [][32]byte{m.cfg.ChainHash},
 			}),
 		),
-		OfferIssuerID: tlv.SomeRecordT(
-			tlv.NewPrimitiveRecord[tlv.TlvType22](
-				m.cfg.IssuerKey.PubKey,
-			),
-		),
-
 		// Say which proof of work rules this offer is written under. A
 		// reader which has not upgraded cannot read the even bit and
 		// refuses the offer rather than paying an invoice it could not
@@ -407,6 +432,13 @@ func (m *Manager) CreateOffer(ctx context.Context,
 				*bolt12.Blake2bVector(),
 			),
 		),
+	}
+	if !params.NoIssuerID {
+		offer.OfferIssuerID = tlv.SomeRecordT(
+			tlv.NewPrimitiveRecord[tlv.TlvType22](
+				m.cfg.IssuerKey.PubKey,
+			),
+		)
 	}
 	if params.AmountMsat != 0 {
 		offer.OfferAmount = tlv.SomeRecordT(
@@ -447,8 +479,8 @@ func (m *Manager) CreateOffer(ctx context.Context,
 	// Blinded paths when the node cannot be reached by its id, or when
 	// asked for; never when forbidden. The paths carry a path_id derived
 	// from the offer's other fields, so it is known before they exist.
-	wantPaths := params.WithPaths
-	if !params.WithPaths && !params.NoPaths && m.cfg.NodeReachable != nil {
+	wantPaths := params.WithPaths || params.NoIssuerID
+	if !wantPaths && !params.NoPaths && m.cfg.NodeReachable != nil {
 		wantPaths = !m.cfg.NodeReachable()
 	}
 	pathSecret, err := m.PathSecretFor(offer)
@@ -473,6 +505,9 @@ func (m *Manager) CreateOffer(ctx context.Context,
 	} else if wantPaths {
 		log.Warnf("Offer paths wanted but no path builder is " +
 			"configured; the offer names the node id only")
+	}
+	if params.NoIssuerID && !offer.OfferPaths.IsSome() {
+		return nil, false, ErrNoIssuerIDNeedsPaths
 	}
 
 	// The metadata covers every other field, paths included, so an

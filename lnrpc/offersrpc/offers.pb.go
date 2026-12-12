@@ -48,7 +48,13 @@ type CreateOfferRequest struct {
 	// address. Payers must then reach the node by its id.
 	NoPaths bool `protobuf:"varint,8,opt,name=no_paths,json=noPaths,proto3" json:"no_paths,omitempty"`
 	// Let a request ask for any quantity. Excludes quantity_max.
-	QuantityAny   bool `protobuf:"varint,9,opt,name=quantity_any,json=quantityAny,proto3" json:"quantity_any,omitempty"`
+	QuantityAny bool `protobuf:"varint,9,opt,name=quantity_any,json=quantityAny,proto3" json:"quantity_any,omitempty"`
+	// Leave the node id (offer_issuer_id) out of the offer, so it does not
+	// name this node: payers reach it only over the offer's blinded paths,
+	// and each invoice is signed by this node's blinded id on the path the
+	// request came over. Implies with_paths; refused with no_paths, when no
+	// path can be built, or when the node key is on a remote signer.
+	NoIssuerId    bool `protobuf:"varint,10,opt,name=no_issuer_id,json=noIssuerId,proto3" json:"no_issuer_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -142,6 +148,13 @@ func (x *CreateOfferRequest) GetNoPaths() bool {
 func (x *CreateOfferRequest) GetQuantityAny() bool {
 	if x != nil {
 		return x.QuantityAny
+	}
+	return false
+}
+
+func (x *CreateOfferRequest) GetNoIssuerId() bool {
+	if x != nil {
+		return x.NoIssuerId
 	}
 	return false
 }
@@ -1555,7 +1568,7 @@ var File_offersrpc_offers_proto protoreflect.FileDescriptor
 
 const file_offersrpc_offers_proto_rawDesc = "" +
 	"\n" +
-	"\x16offersrpc/offers.proto\x12\toffersrpc\"\xae\x02\n" +
+	"\x16offersrpc/offers.proto\x12\toffersrpc\"\xd0\x02\n" +
 	"\x12CreateOfferRequest\x12 \n" +
 	"\vdescription\x18\x01 \x01(\tR\vdescription\x12\x1f\n" +
 	"\vamount_msat\x18\x02 \x01(\x04R\n" +
@@ -1567,7 +1580,10 @@ const file_offersrpc_offers_proto_rawDesc = "" +
 	"\n" +
 	"with_paths\x18\a \x01(\bR\twithPaths\x12\x19\n" +
 	"\bno_paths\x18\b \x01(\bR\anoPaths\x12!\n" +
-	"\fquantity_any\x18\t \x01(\bR\vquantityAny\"\xcc\x03\n" +
+	"\fquantity_any\x18\t \x01(\bR\vquantityAny\x12 \n" +
+	"\fno_issuer_id\x18\n" +
+	" \x01(\bR\n" +
+	"noIssuerId\"\xcc\x03\n" +
 	"\x05Offer\x12\x19\n" +
 	"\boffer_id\x18\x01 \x01(\fR\aofferId\x12\x16\n" +
 	"\x06bolt12\x18\x02 \x01(\tR\x06bolt12\x12 \n" +

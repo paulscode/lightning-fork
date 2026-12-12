@@ -157,6 +157,12 @@ type Config struct {
 	// Signer signs invoices with NodeKey.
 	Signer Signer
 
+	// BlindedSigner signs the invoices of an offer that names no issuer
+	// id, as this node's blinded node id on the path the request came
+	// over. Nil where the node key is on a remote signer: such requests
+	// are then refused.
+	BlindedSigner BlindedSigner
+
 	// AddInvoice creates a Lightning invoice with blinded payment paths
 	// for the amount, payable for expiry.
 	AddInvoice func(ctx context.Context, amountMsat uint64,
@@ -682,7 +688,7 @@ func (s *Server) answer(ctx context.Context,
 		return nil, reject("cannot issue an invoice right now",
 			fmt.Errorf("add invoice: %w", err))
 	}
-	inv, err := s.buildInvoice(ir, created)
+	inv, err := s.buildInvoice(ir, created, msg.PathKey)
 	if err != nil {
 		return nil, reject("cannot issue an invoice right now",
 			fmt.Errorf("build invoice: %w", err))
@@ -754,7 +760,8 @@ func invoiceAmount(ir *bolt12.InvoiceRequest) (uint64, error) {
 // buildInvoice makes the signed BOLT 12 invoice for a request from the
 // Lightning invoice created for it.
 func (s *Server) buildInvoice(ir *bolt12.InvoiceRequest,
-	created *CreatedInvoice) (*bolt12.Invoice, error) {
+	created *CreatedInvoice,
+	pathKey *btcec.PublicKey) (*bolt12.Invoice, error) {
 
 	if len(created.Paths) == 0 {
 		return nil, errors.New("invoice has no blinded payment paths")
@@ -811,18 +818,40 @@ func (s *Server) buildInvoice(ir *bolt12.InvoiceRequest,
 	inv.InvoiceFeatures = tlv.SomeRecordT(
 		tlv.NewRecordT[tlv.TlvType174](*invFeatures),
 	)
+	// BOLT 12: invoice_node_id is offer_issuer_id, or, for an offer that
+	// names none, the final blinded_node_id of the path the request came
+	// over, which is this node blinded by that path's factor here.
+	hidden := !ir.OfferIssuerID.IsSome()
+	nodeID := s.cfg.NodeKey.PubKey
+	if hidden {
+		if s.cfg.BlindedSigner == nil {
+			return nil, ErrNoBlindedSigner
+		}
+		var err error
+		nodeID, err = s.cfg.BlindedSigner.BlindedNodeID(pathKey)
+		if err != nil {
+			return nil, fmt.Errorf("blinded node id: %w", err)
+		}
+	}
 	inv.InvoiceNodeID = tlv.SomeRecordT(
-		tlv.NewPrimitiveRecord[tlv.TlvType176](s.cfg.NodeKey.PubKey),
+		tlv.NewPrimitiveRecord[tlv.TlvType176](nodeID),
 	)
 
 	root, err := bolt12.MerkleRoot(inv.AllRecords())
 	if err != nil {
 		return nil, fmt.Errorf("invoice merkle root: %w", err)
 	}
-	sig, err := s.cfg.Signer.SignMessageSchnorr(
-		s.cfg.NodeKey.KeyLocator, root[:], false, nil,
-		[]byte(invoiceSignatureTag),
-	)
+	var sig *schnorr.Signature
+	if hidden {
+		sig, err = s.cfg.BlindedSigner.SignBlinded(
+			pathKey, root[:], []byte(invoiceSignatureTag),
+		)
+	} else {
+		sig, err = s.cfg.Signer.SignMessageSchnorr(
+			s.cfg.NodeKey.KeyLocator, root[:], false, nil,
+			[]byte(invoiceSignatureTag),
+		)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("sign invoice: %w", err)
 	}

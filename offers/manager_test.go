@@ -436,6 +436,44 @@ func TestOfferPaths(t *testing.T) {
 	require.Error(t, err)
 }
 
+// TestOfferWithoutIssuerID checks offers that leave the node id out: paths
+// even on a reachable node, the issuer id absent, the paths' secret still
+// the offer's; refused with no paths, when none can be built (rather than an
+// offer that names no way to reach the node), and on a node that can't sign
+// as its blinded id.
+func TestOfferWithoutIssuerID(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t)
+	ctx := context.Background()
+	env.paths.paths = []lnwire.BlindedPath{fakeBlindedPath(t)}
+
+	_, _, err := env.manager.CreateOffer(ctx, CreateParams{
+		Description: "a", NoIssuerID: true,
+	})
+	require.ErrorIs(t, err, ErrNoIssuerIDUnsupported)
+
+	env.manager.cfg.CanOmitIssuerID = true
+	rec := env.create(t, CreateParams{Description: "b", NoIssuerID: true})
+	offer, err := bolt12.DecodeOffer(rec.Offer)
+	require.NoError(t, err)
+	require.True(t, offer.OfferPaths.IsSome())
+	require.Nil(t, IssuerID(offer))
+	require.True(t, env.manager.IsOurs(offer))
+	require.Equal(t, rec.PathSecret, env.paths.secrets[len(env.paths.secrets)-1])
+
+	_, _, err = env.manager.CreateOffer(ctx, CreateParams{
+		Description: "c", NoIssuerID: true, NoPaths: true,
+	})
+	require.ErrorIs(t, err, ErrNoIssuerIDNeedsPaths)
+
+	env.paths.paths = nil
+	_, _, err = env.manager.CreateOffer(ctx, CreateParams{
+		Description: "d", NoIssuerID: true,
+	})
+	require.ErrorIs(t, err, ErrNoIssuerIDNeedsPaths)
+}
+
 // TestListDisableServe covers listing order, disabling, expiry and the
 // serveability check the request handler relies on.
 func TestListDisableServe(t *testing.T) {

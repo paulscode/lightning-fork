@@ -226,6 +226,7 @@ func (s *Server) CreateOffer(ctx context.Context,
 		Label:       req.Label,
 		WithPaths:   req.WithPaths,
 		NoPaths:     req.NoPaths,
+		NoIssuerID:  req.NoIssuerId,
 	}
 	if req.AbsoluteExpiry != 0 {
 		params.AbsoluteExpiry = time.Unix(int64(req.AbsoluteExpiry), 0)
@@ -402,6 +403,8 @@ func rpcError(err error) error {
 		errors.Is(err, offers.ErrTextTooLong),
 		errors.Is(err, offers.ErrExpiryInPast),
 		errors.Is(err, offers.ErrPathsConflict),
+		errors.Is(err, offers.ErrNoIssuerIDNeedsPaths),
+		errors.Is(err, offers.ErrNoIssuerIDUnsupported),
 		errors.Is(err, offers.ErrQuantityConflict):
 
 		return status.Error(codes.InvalidArgument, err.Error())

@@ -16,6 +16,7 @@ import (
 	"github.com/lightningnetwork/lnd/clock"
 	"github.com/lightningnetwork/lnd/keychain"
 	"github.com/lightningnetwork/lnd/kvdb"
+	"github.com/lightningnetwork/lnd/lntest/mock"
 	"github.com/lightningnetwork/lnd/lnwire"
 	"github.com/lightningnetwork/lnd/offers"
 	"github.com/lightningnetwork/lnd/onionmsg"
@@ -135,16 +136,23 @@ func newEnvOn(t *testing.T, chain [32]byte) *env {
 		Clock:         e.clock,
 		NodeReachable: func() bool { return true },
 		PathBuilder:   pathBuilder{e},
+
+		CanOmitIssuerID: true,
 	})
 	require.NoError(t, err)
 	e.paths = []*zpay32.BlindedPaymentPath{e.paymentPath()}
+	blinded, err := NewKeyRingBlindedSigner(
+		&mock.SecretKeyRing{RootKey: nodeKey}, desc,
+	)
+	require.NoError(t, err)
 	e.server, err = New(Config{
-		Manager:   e.manager,
-		Invoices:  invStore,
-		Messenger: e.msgr,
-		ChainHash: chain,
-		NodeKey:   desc,
-		Signer:    e.signer,
+		Manager:       e.manager,
+		Invoices:      invStore,
+		Messenger:     e.msgr,
+		ChainHash:     chain,
+		NodeKey:       desc,
+		Signer:        e.signer,
+		BlindedSigner: blinded,
 		AddInvoice: func(_ context.Context, amount uint64, desc string,
 			expiry time.Duration) (*CreatedInvoice, error) {
 
@@ -743,6 +751,71 @@ func TestServeOverOfferPath(t *testing.T) {
 	require.NoError(t, err)
 	_, err = imposter.RestoreOffer(offer)
 	require.ErrorIs(t, err, offers.ErrNotOurOffer)
+}
+
+// TestServeOfferWithoutIssuerID checks an offer that leaves the node id
+// out (BOLT 12: allowed with offer_paths). The request comes over a blinded
+// path ending at this node, and the invoice is signed by this node's blinded
+// id on that path, which is what the payer checks invoice_node_id against;
+// the node id appears nowhere in it.
+func TestServeOfferWithoutIssuerID(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	ctx := context.Background()
+	rec, _, err := e.manager.CreateOffer(ctx, offers.CreateParams{
+		Description: "hidden", NoIssuerID: true,
+	})
+	require.NoError(t, err)
+	offer := e.decodeOffer(rec)
+	require.False(t, offer.OfferIssuerID.IsSome())
+	require.True(t, offer.OfferPaths.IsSome())
+
+	// The path a payer would use, as the onion library builds it, with
+	// a peer before this node.
+	peer, err := btcec.NewPrivateKey()
+	require.NoError(t, err)
+	session, err := btcec.NewPrivateKey()
+	require.NoError(t, err)
+	path, err := sphinx.BuildBlindedPath(session, []*sphinx.HopInfo{
+		{NodePub: peer.PubKey(), PlainText: []byte{1}},
+		{NodePub: e.nodeKey.PubKey(), PlainText: []byte{2}},
+	})
+	require.NoError(t, err)
+	final := path.Path.BlindedHops[1].BlindedNodePub
+
+	ir, _ := e.request(offer, 1000, nil)
+	msg := e.inbound(ir, rec.PathSecret[:], true)
+	msg.PathKey = path.LastEphemeralKey
+	e.server.Handle(ctx, msg)
+	inv := e.lastInvoice()
+	require.NoError(t, bolt12.ValidateInvoiceAgainstRequest(inv, ir))
+	require.NoError(t, bolt12.VerifyInvoice(inv))
+	nodeID := inv.InvoiceNodeID.ValOpt().UnwrapOr(nil)
+	require.NotNil(t, nodeID)
+	require.True(t, nodeID.IsEqual(final))
+	require.False(t, nodeID.IsEqual(e.nodeKey.PubKey()))
+
+	// Without a blinded signer (a remote signer), such a request gets no
+	// invoice, and such an offer can't be made.
+	cfg := e.server.cfg
+	cfg.BlindedSigner = nil
+	cfg.Messenger = &fakeMessenger{}
+	noBlind, err := New(cfg)
+	require.NoError(t, err)
+	ir2, _ := e.request(offer, 2000, nil)
+	msg2 := e.inbound(ir2, rec.PathSecret[:], true)
+	msg2.PathKey = path.LastEphemeralKey
+	noBlind.Handle(ctx, msg2)
+	sent := cfg.Messenger.(*fakeMessenger).sent
+	require.Len(t, sent, 1)
+	require.Equal(t, onionmsg.TypeInvoiceError, sent[0].payload[0].TLVType)
+
+	_, _, err = e.manager.CreateOffer(ctx, offers.CreateParams{
+		Description: "hidden, no paths", NoIssuerID: true,
+		NoPaths: true,
+	})
+	require.ErrorIs(t, err, offers.ErrNoIssuerIDNeedsPaths)
 }
 
 // TestRateLimit drops requests over the global and the per-peer limits.

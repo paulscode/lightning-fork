@@ -110,6 +110,13 @@ message CreateOfferRequest {
 
     // Let a request ask for any quantity. Excludes quantity_max.
     bool quantity_any = 9;
+
+    // Leave the node id (offer_issuer_id) out of the offer, so it does not
+    // name this node: payers reach it only over the offer's blinded paths,
+    // and each invoice is signed by this node's blinded id on the path the
+    // request came over. Implies with_paths; refused with no_paths, when no
+    // path can be built, or when the node key is on a remote signer.
+    bool no_issuer_id = 10;
 }
 
 message Offer {
