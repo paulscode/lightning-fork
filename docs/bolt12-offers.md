@@ -117,7 +117,9 @@ invoices to be issued, that peer must also signal route blinding and have
 more than one public channel, as any payment path's introduction node must. The offer
 depends on that peer afterwards: if the channel closes or the peer stops
 relaying, the offer can't be reached at all, where an offer that names the
-node could still be. Make a new offer when that happens.
+node could still be. Make a new offer when that happens. `lncli offer list`
+shows the peer each offer's paths start at (`path_introduction_nodes`), to
+check against `lncli listchannels`.
 
 A reply that can't be routed from the introduction node is not sent another
 way (except an invoice for an offer that names the node), so a payer whose

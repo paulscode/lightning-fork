@@ -874,3 +874,30 @@ func TestPayInvoiceStoredCanonical(t *testing.T) {
 	require.ErrorContains(t, err, "onion message")
 	require.Len(t, paid, 1)
 }
+
+// TestOfferPathIntroductionNodes lists the introduction node of each path
+// that names it by node id, and leaves out one named by channel.
+func TestOfferPathIntroductionNodes(t *testing.T) {
+	t.Parallel()
+
+	byKey := fakeBlindedPath(t)
+	byChan := fakeBlindedPath(t)
+	sciddir, err := lnwire.NewSciddirIntro(0, [8]byte{1})
+	require.NoError(t, err)
+	byChan.IntroductionNode = sciddir
+
+	offer := &bolt12.Offer{
+		OfferPaths: tlv.SomeRecordT(
+			tlv.NewRecordT[tlv.TlvType16](lnwire.BlindedPaths{
+				Paths: []lnwire.BlindedPath{byKey, byChan},
+			}),
+		),
+	}
+	out := offerToRPC(offer, "")
+	require.Equal(t, uint32(2), out.NumPaths)
+	want := byKey.IntroductionNode.(lnwire.PubkeyIntro).Pubkey
+	require.Equal(t, [][]byte{want.SerializeCompressed()},
+		out.PathIntroductionNodes)
+
+	require.Empty(t, offerToRPC(&bolt12.Offer{}, "").PathIntroductionNodes)
+}
