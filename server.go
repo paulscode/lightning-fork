@@ -447,6 +447,10 @@ type server struct {
 	// spliceEdgeMu serialises moving spliced channels' graph edges.
 	spliceEdgeMu sync.Mutex
 
+	// gossipMsgStore holds the gossip messages sent to a peer again when
+	// it reconnects, our announcement_signatures among them.
+	gossipMsgStore discovery.GossipMessageStore
+
 	// chanEventStore tracks the behaviour of channels and their remote peers to
 	// provide insights into their health and performance.
 	chanEventStore *chanfitness.ChannelEventStore
@@ -1338,6 +1342,7 @@ func newServer(ctx context.Context, cfg *Config, listenAddrs []net.Addr,
 	if err != nil {
 		return nil, err
 	}
+	s.gossipMsgStore = gossipMessageStore
 	waitingProofStore, err := channeldb.NewWaitingProofStore(dbs.ChanStateDB)
 	if err != nil {
 		return nil, err
