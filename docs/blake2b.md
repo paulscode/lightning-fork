@@ -482,8 +482,11 @@ for one from it, not 100. Coin selection happens inside
 against one `chainParams.CoinbaseMaturity`. One number cannot hold both depths,
 so lnd builds against a btcwallet fork
 ([paulscode/btcwallet-blake2b](https://github.com/paulscode/btcwallet-blake2b),
-`wallet/coinbase_maturity.go`) that asks `RelayCoinbaseMaturityAt` for each
-coinbase's own height, and leaves `CoinbaseMaturity` at 100.
+`wallet/coinbase_maturity.go`) where every spendability decision asks
+`Wallet.CoinbaseMaturity`, the depth for each coinbase's own height from
+btcd-blake2b's `RelayCoinbaseMaturityWithEnd`, and leaves `CoinbaseMaturity`
+at 100. lnd asks the same method for the transaction list, the maturing
+coins and a coinbase-funded channel.
 
 Once RDTS has expired, a coinbase mined from the first block whose parent's
 median time past reached 2027-09-01 needs 100 blocks again, as in Knots. The
