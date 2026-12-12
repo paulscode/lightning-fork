@@ -51,7 +51,7 @@ const (
 
 	// AppPreRelease MUST only contain characters from semanticAlphabet per
 	// the semantic versioning spec.
-	AppPreRelease = "beta-blake2b.24.8"
+	AppPreRelease = "beta-blake2b.24.9"
 )
 
 func init() {
