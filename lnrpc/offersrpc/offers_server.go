@@ -452,6 +452,16 @@ func offerToRPC(o *bolt12.Offer, bolt12Str string) *Offer {
 	o.OfferPaths.WhenSome(
 		func(r tlv.RecordT[tlv.TlvType16, lnwire.BlindedPaths]) {
 			out.NumPaths = uint32(len(r.Val.Paths))
+			for _, p := range r.Val.Paths {
+				intro, ok := p.IntroductionNode.(lnwire.PubkeyIntro)
+				if !ok || intro.Pubkey == nil {
+					continue
+				}
+				out.PathIntroductionNodes = append(
+					out.PathIntroductionNodes,
+					intro.Pubkey.SerializeCompressed(),
+				)
+			}
 		},
 	)
 	o.OfferChains.WhenSome(

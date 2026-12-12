@@ -655,6 +655,14 @@
         "quantity_any": {
           "type": "boolean",
           "description": "Whether a request may ask for any quantity."
+        },
+        "path_introduction_nodes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "byte"
+          },
+          "description": "The introduction node of each of the offer's blinded paths, where the\npath names it by node id (33 bytes, compressed). A path that names its\nintroduction node by channel instead is left out. For this node's own\noffers these are the channel peers the paths start at, which an offer\nwithout the node id depends on to be reached."
         }
       }
     },
