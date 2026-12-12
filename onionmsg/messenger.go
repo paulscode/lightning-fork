@@ -159,6 +159,33 @@ type SendOption func(*sendOptions)
 type sendOptions struct {
 	allowConnect bool
 	replyPathID  []byte
+	firstHop     *btcec.PublicKey
+}
+
+// FirstHop has the send leave through one peer only, and fail with
+// ErrUnreachable when no route from that peer reaches the destination. It
+// is for replies to a message that arrived over one of our blinded paths
+// for an offer that hides the node id: handed to the peer it came from,
+// the path's introduction node, which the sender already knows, a reply
+// shows nothing new. Routed the usual way, it could leave straight
+// through the reply path's introduction node whenever that node is
+// connected to us, and its owner would see which node answered. For the
+// same reason a reply path that starts at this node is not shortened by
+// handling our own hop locally: the message goes out to the peer and comes
+// back, as it would through any other node.
+func FirstHop(pub *btcec.PublicKey) SendOption {
+	return func(o *sendOptions) { o.firstHop = pub }
+}
+
+// FirstHopFromOptions returns the peer FirstHop set, or nil. For fakes of
+// the Messenger in tests.
+func FirstHopFromOptions(opts []SendOption) *btcec.PublicKey {
+	var options sendOptions
+	for _, opt := range opts {
+		opt(&options)
+	}
+
+	return options.firstHop
 }
 
 // ReplyPathID has the send build the reply path itself, carrying pathID,
@@ -778,7 +805,10 @@ func (m *Messenger) Send(ctx context.Context, dest Destination,
 	for _, opt := range opts {
 		opt(&options)
 	}
-	s := &sender{m: m, peers: m.cfg.Peers(), allowConnect: options.allowConnect}
+	s := &sender{
+		m: m, peers: m.cfg.Peers(), allowConnect: options.allowConnect,
+		firstHop: options.firstHop,
+	}
 
 	var (
 		// full is the whole blinded path the onion is built over,
@@ -862,6 +892,10 @@ type sender struct {
 	m            *Messenger
 	peers        []Peer
 	allowConnect bool
+
+	// firstHop, when set, is the only peer the message may leave
+	// through. See FirstHop.
+	firstHop *btcec.PublicKey
 }
 
 // pathToNode builds the blinded path for a message to a node by id: a
@@ -924,8 +958,10 @@ func (s *sender) pathToBlindedPath(ctx context.Context,
 
 	// When we are the path's introduction node, the recipient is a peer
 	// of ours who built the path through us: process our own hop and
-	// send from the next one.
-	if intro.IsEqual(s.m.cfg.NodeKey) {
+	// send from the next one. Not with a fixed first hop, where the
+	// message goes out and comes back through us like through any other
+	// introduction node.
+	if intro.IsEqual(s.m.cfg.NodeKey) && s.firstHop == nil {
 		recv, err = s.m.peelOwnHop(ctx, recv)
 		if err != nil {
 			return nil, nil, false, err
@@ -1094,6 +1130,9 @@ func (m *Messenger) ResolveIntro(ctx context.Context,
 func (s *sender) routeTo(ctx context.Context,
 	dest *btcec.PublicKey) ([]*btcec.PublicKey, error) {
 
+	if s.firstHop != nil {
+		return s.routeFrom(ctx, s.firstHop, dest)
+	}
 	if s.isPeer(dest) {
 		return []*btcec.PublicKey{dest}, nil
 	}
@@ -1135,6 +1174,36 @@ func (s *sender) routeTo(ctx context.Context,
 	}
 
 	return s.dial(ctx, dest, direct)
+}
+
+// routeFrom is routeTo with the first hop fixed: the peer itself when it is
+// the destination, otherwise the peer followed by the graph's shortest
+// route from it. The route may end at this node, when the destination is
+// us, but not pass through it. It never dials.
+func (s *sender) routeFrom(ctx context.Context, first,
+	dest *btcec.PublicKey) ([]*btcec.PublicKey, error) {
+
+	if !s.isPeer(first) {
+		return nil, fmt.Errorf("%w: first hop %x is not a connected "+
+			"peer", ErrUnreachable, first.SerializeCompressed())
+	}
+	if first.IsEqual(dest) {
+		return []*btcec.PublicKey{dest}, nil
+	}
+	if s.m.cfg.Graph == nil {
+		return nil, fmt.Errorf("%w: no graph to route from the first "+
+			"hop", ErrUnreachable)
+	}
+	rest, err := s.findPathFrom(ctx, first, dest, s.m.cfg.MaxHops-1)
+	if err != nil {
+		return nil, err
+	}
+	if len(rest) == 0 || s.passesThroughUs(rest[:len(rest)-1]) {
+		return nil, fmt.Errorf("%w: no route from the first hop %x",
+			ErrUnreachable, first.SerializeCompressed())
+	}
+
+	return append([]*btcec.PublicKey{first}, rest...), nil
 }
 
 // passesThroughUs reports whether a route has this node on it.

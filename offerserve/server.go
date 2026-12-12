@@ -184,6 +184,13 @@ type Config struct {
 	// those invoices.
 	DeleteCanceledInvoice func(ctx context.Context, hash [32]byte) error
 
+	// CancelInvoice cancels the registry's invoice with the payment hash.
+	// It is used, with DeleteCanceledInvoice, to remove an invoice made
+	// for a request that then failed before the invoice was sent and
+	// recorded. Optional: without it such an invoice expires unpaid and
+	// stays in the registry.
+	CancelInvoice func(ctx context.Context, hash [32]byte) error
+
 	// Clock is the source of time.
 	Clock clock.Clock
 
@@ -573,15 +580,68 @@ func (s *Server) Handle(ctx context.Context, msg *onionmsg.Inbound) {
 
 		return
 	}
-	err = s.cfg.Messenger.Send(ctx, onionmsg.Destination{
-		Path: msg.ReplyPath,
-	}, []*lnwire.FinalHopTLV{{
-		TLVType: onionmsg.TypeInvoice, Value: encoded,
-	}}, nil)
+	// The request matched its offer, so whether the offer names the
+	// node is known: only then may the invoice take another way when the
+	// peer it came from can't carry it.
+	named := msg.InvoiceRequest.OfferIssuerID.IsSome()
+	err = s.reply(ctx, msg, onionmsg.TypeInvoice, encoded, named)
 	if err != nil {
 		log.Warnf("Sending invoice for request from peer %x: %v",
 			msg.Peer, err)
 	}
+}
+
+// removeInvoice cancels and deletes a registry invoice that was never
+// handed out.
+func (s *Server) removeInvoice(ctx context.Context, hash [32]byte) {
+	if s.cfg.CancelInvoice == nil {
+		return
+	}
+	if err := s.cfg.CancelInvoice(ctx, hash); err != nil {
+		log.Warnf("Cancelling unsent invoice %x: %v", hash, err)
+
+		return
+	}
+	if s.cfg.DeleteCanceledInvoice == nil {
+		return
+	}
+	if err := s.cfg.DeleteCanceledInvoice(ctx, hash); err != nil {
+		log.Warnf("Deleting unsent invoice %x: %v", hash, err)
+	}
+}
+
+// reply sends a payload back over the request's reply path. A request that
+// came over one of our blinded paths is answered through the peer it came
+// from, the path's introduction node, which the requester already knows:
+// routed the usual way, the reply could go straight to a reply path that
+// starts at a node connected to us, telling its owner which node answered
+// an offer that hides the node id. Only with mayReroute, for an invoice of
+// an offer that names the node, is the usual way tried when that fails.
+// Errors are never rerouted: before the offer is matched, the request's
+// own claim that the offer names the node can't be trusted.
+func (s *Server) reply(ctx context.Context, msg *onionmsg.Inbound,
+	typ tlv.Type, encoded []byte, mayReroute bool) error {
+
+	dest := onionmsg.Destination{Path: msg.ReplyPath}
+	payload := []*lnwire.FinalHopTLV{{TLVType: typ, Value: encoded}}
+	if len(msg.PathID) == 0 {
+		return s.cfg.Messenger.Send(ctx, dest, payload, nil)
+	}
+	peer, err := btcec.ParsePubKey(msg.Peer[:])
+	if err != nil {
+		return fmt.Errorf("peer key: %w", err)
+	}
+	err = s.cfg.Messenger.Send(
+		ctx, dest, payload, nil, onionmsg.FirstHop(peer),
+	)
+	if err != nil && mayReroute {
+		log.Debugf("Reply through peer %x failed (%v); routing it "+
+			"the usual way", msg.Peer, err)
+
+		return s.cfg.Messenger.Send(ctx, dest, payload, nil)
+	}
+
+	return err
 }
 
 // rateLimited drops a request over a limit.
@@ -712,20 +772,25 @@ func (s *Server) answer(ctx context.Context,
 		return nil, reject("cannot issue an invoice right now",
 			fmt.Errorf("add invoice: %w", err))
 	}
+	// A failure from here on leaves an invoice no one was given: its slot
+	// is freed and the registry's invoice removed.
+	abandon := func(cause error) error {
+		release()
+		s.removeInvoice(ctx, created.PaymentHash)
+
+		return reject("cannot issue an invoice right now", cause)
+	}
 	inv, err := s.buildInvoice(ir, created, msg.PathKey)
 	if err != nil {
-		release()
-
-		return nil, reject("cannot issue an invoice right now",
-			fmt.Errorf("build invoice: %w", err))
+		return nil, abandon(fmt.Errorf("build invoice: %w", err))
 	}
 	encoded, err := inv.Encode()
 	if err != nil {
-		return nil, fmt.Errorf("encode invoice: %w", err)
+		return nil, abandon(fmt.Errorf("encode invoice: %w", err))
 	}
 	str, err := bolt12.Encode(offers.InvoiceHRP, encoded)
 	if err != nil {
-		return nil, fmt.Errorf("bech32 encode: %w", err)
+		return nil, abandon(fmt.Errorf("bech32 encode: %w", err))
 	}
 
 	var payer *btcec.PublicKey
@@ -964,11 +1029,7 @@ func (s *Server) sendError(ctx context.Context, msg *onionmsg.Inbound,
 
 		return
 	}
-	err = s.cfg.Messenger.Send(ctx, onionmsg.Destination{
-		Path: msg.ReplyPath,
-	}, []*lnwire.FinalHopTLV{{
-		TLVType: onionmsg.TypeInvoiceError, Value: encoded,
-	}}, nil)
+	err = s.reply(ctx, msg, onionmsg.TypeInvoiceError, encoded, false)
 	if err != nil {
 		log.Debugf("Sending invoice error to peer %x: %v", msg.Peer,
 			err)

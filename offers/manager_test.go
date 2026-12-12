@@ -465,7 +465,7 @@ func TestOfferWithoutIssuerID(t *testing.T) {
 	_, _, err = env.manager.CreateOffer(ctx, CreateParams{
 		Description: "c", NoIssuerID: true, NoPaths: true,
 	})
-	require.ErrorIs(t, err, ErrNoIssuerIDNeedsPaths)
+	require.ErrorIs(t, err, ErrNoIssuerIDPathsConflict)
 
 	env.paths.paths = nil
 	_, _, err = env.manager.CreateOffer(ctx, CreateParams{

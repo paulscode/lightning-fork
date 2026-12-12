@@ -1054,6 +1054,9 @@ func newServer(ctx context.Context, cfg *Config, listenAddrs []net.Addr,
 			return inv.State == invoices.ContractSettled, nil
 		},
 		DeleteCanceledInvoice: s.deleteCanceledOfferInvoice,
+		CancelInvoice: func(ctx context.Context, hash [32]byte) error {
+			return s.invoices.CancelInvoice(ctx, lntypes.Hash(hash))
+		},
 	})
 	if err != nil {
 		return nil, err

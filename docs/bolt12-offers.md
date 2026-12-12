@@ -54,8 +54,21 @@ payers reach the node over those alone. BOLT 12 allows this for an offer with
 paths: each invoice is signed by the node's blinded id on the path the
 request came over, rather than by its node id, and the payer checks that
 id against the path it used. The invoice's payment paths are blinded as
-usual. The node needs a peer to start a path at; without one the offer is
-refused rather than made without any way to reach the node.
+usual, and start at least one hop away from the node.
+
+The paths are fixed when the offer is made. Each starts at a channel peer
+that relays onion messages, so the node needs at least one such peer then;
+without one the offer is refused rather than made with no way to reach the
+node. Such an offer depends on those peers afterwards: if their channels
+close or they stop relaying, the offer can't be reached at all, where an
+offer that names the node could still be. Make offers while several such
+peers are connected, and make a new offer when they go.
+
+Replies to a request that came over one of the node's paths, invoices and
+errors alike, leave through the peer the request came from. A reply that
+can't be routed from there is not sent another way (except an invoice for
+an offer that names the node), so a payer whose reply path starts far from
+that peer may get no answer.
 
 This needs the node key on the node itself: with a remote signer, which
 can't sign as a blinded id, `--no_issuer_id` is refused.

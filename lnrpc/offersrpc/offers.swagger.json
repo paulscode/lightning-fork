@@ -311,7 +311,7 @@
         },
         "with_paths": {
           "type": "boolean",
-          "description": "Put blinded paths on the offer even though the node announces an\naddress. Blinded paths hide the node id and let an unannounced node\nbe reached; they also make the offer string longer."
+          "description": "Put blinded paths on the offer even though the node announces an\naddress. Blinded paths let an unannounced node be reached and make\nthe offer string longer. The offer still names the node id; to leave\nit out, set no_issuer_id."
         },
         "no_paths": {
           "type": "boolean",

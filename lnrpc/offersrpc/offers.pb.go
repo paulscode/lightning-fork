@@ -41,8 +41,9 @@ type CreateOfferRequest struct {
 	// A note kept with the offer on this node only.
 	Label string `protobuf:"bytes,6,opt,name=label,proto3" json:"label,omitempty"`
 	// Put blinded paths on the offer even though the node announces an
-	// address. Blinded paths hide the node id and let an unannounced node
-	// be reached; they also make the offer string longer.
+	// address. Blinded paths let an unannounced node be reached and make
+	// the offer string longer. The offer still names the node id; to leave
+	// it out, set no_issuer_id.
 	WithPaths bool `protobuf:"varint,7,opt,name=with_paths,json=withPaths,proto3" json:"with_paths,omitempty"`
 	// Never put blinded paths on the offer, even when the node announces no
 	// address. Payers must then reach the node by its id.

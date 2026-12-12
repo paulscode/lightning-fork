@@ -1274,3 +1274,86 @@ func TestNewRequirements(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+// TestFirstHop covers sends that may leave only through one peer: they
+// don't go straight to a reply path's introduction node just because it is
+// connected to us, a path through us is not shortened, and with no route
+// from that peer nothing is sent.
+func TestFirstHop(t *testing.T) {
+	t.Parallel()
+
+	nw := newNetwork(t)
+	us, in, prober, stray := nw.newNode(), nw.newNode(), nw.newNode(),
+		nw.newNode()
+	ctx := context.Background()
+
+	// Built while they have no peers: one-hop paths naming themselves.
+	p, _ := nw.messenger(prober)
+	toProber, err := p.BuildReplyPath(ctx, []byte{0xa1})
+	require.NoError(t, err)
+	st, _ := nw.messenger(stray)
+	toStray, err := st.BuildReplyPath(ctx, []byte{0xa2})
+	require.NoError(t, err)
+
+	// The request came in from in. The prober has a channel with in
+	// and a bare connection to us; the stray only a bare connection.
+	nw.peer(us, in, true)
+	nw.peer(in, prober, true)
+	nw.peer(us, prober, false)
+	nw.peer(us, stray, false)
+	s, _ := nw.messenger(us)
+
+	// Routed the usual way, the reply goes straight to the prober.
+	err = s.Send(ctx, Destination{Path: toProber},
+		payload(TypeInvoice, []byte{1}), nil)
+	require.NoError(t, err)
+	d := nw.route()
+	require.Equal(t, [][33]byte{prober.id()}, d.hops)
+	require.Equal(t, us.id(), d.from)
+
+	// Through in, it reaches the prober from in.
+	err = s.Send(ctx, Destination{Path: toProber},
+		payload(TypeInvoice, []byte{2}), nil, FirstHop(in.pub()))
+	require.NoError(t, err)
+	d = nw.route()
+	require.Equal(t, prober.id(), d.at)
+	require.Equal(t, [][33]byte{in.id(), prober.id()}, d.hops)
+	require.Equal(t, in.id(), d.from)
+	require.Equal(t, []byte{0xa1}, d.pathID(t, prober))
+
+	// A reply path that starts at us goes out to in and comes back, as
+	// through any other introduction node, rather than being handled
+	// here.
+	i, _ := nw.messenger(in)
+	viaUs, err := i.BuildReplyPath(ctx, []byte{0xa3})
+	require.NoError(t, err)
+	intro, ok := viaUs.IntroductionNode.(lnwire.PubkeyIntro)
+	require.True(t, ok)
+	require.True(t, intro.Pubkey.IsEqual(us.pub()))
+	err = s.Send(ctx, Destination{Path: viaUs},
+		payload(TypeInvoice, []byte{3}), nil, FirstHop(in.pub()))
+	require.NoError(t, err)
+	d = nw.route()
+	require.Equal(t, [][33]byte{in.id(), us.id(), in.id()}, d.hops)
+	require.Equal(t, []byte{0xa3}, d.pathID(t, in))
+
+	// No route from in to the stray: nothing is sent, not even straight
+	// to the stray, and nothing is dialled.
+	nw.mu.Lock()
+	before := len(nw.sent)
+	nw.mu.Unlock()
+	err = s.Send(ctx, Destination{Path: toStray},
+		payload(TypeInvoice, []byte{4}), nil, FirstHop(in.pub()),
+		AllowConnect())
+	require.ErrorIs(t, err, ErrUnreachable)
+	nw.mu.Lock()
+	require.Len(t, nw.sent, before)
+	require.Empty(t, nw.connect)
+	nw.mu.Unlock()
+
+	// A first hop that isn't a peer.
+	other := nw.newNode()
+	err = s.Send(ctx, Destination{Path: toProber},
+		payload(TypeInvoice, []byte{6}), nil, FirstHop(other.pub()))
+	require.ErrorIs(t, err, ErrUnreachable)
+}

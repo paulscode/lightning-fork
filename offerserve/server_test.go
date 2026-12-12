@@ -28,25 +28,45 @@ import (
 
 var testChain = [32]byte{0xb2, 0xb2, 1}
 
+// testPeer is the peer requests come in from.
+var testPeer = func() [33]byte {
+	var id [33]byte
+	copy(id[:], testPeerKey.PubKey().SerializeCompressed())
+
+	return id
+}()
+
+var testPeerKey, _ = btcec.NewPrivateKey()
+
 // sent is one message the fake messenger was asked to send.
 type sent struct {
-	dest    onionmsg.Destination
-	payload []*lnwire.FinalHopTLV
+	dest     onionmsg.Destination
+	payload  []*lnwire.FinalHopTLV
+	firstHop *btcec.PublicKey
 }
 
 type fakeMessenger struct {
 	handler onionmsg.Handler
 	sent    []sent
 	err     error
+
+	// firstHopErr fails sends that must leave through one peer.
+	firstHopErr error
 }
 
 func (f *fakeMessenger) OnInvoiceRequest(h onionmsg.Handler) { f.handler = h }
 
 func (f *fakeMessenger) Send(_ context.Context, dest onionmsg.Destination,
 	payload []*lnwire.FinalHopTLV, _ *lnwire.BlindedPath,
-	_ ...onionmsg.SendOption) error {
+	opts ...onionmsg.SendOption) error {
 
-	f.sent = append(f.sent, sent{dest: dest, payload: payload})
+	first := onionmsg.FirstHopFromOptions(opts)
+	if first != nil && f.firstHopErr != nil {
+		return f.firstHopErr
+	}
+	f.sent = append(f.sent, sent{
+		dest: dest, payload: payload, firstHop: first,
+	})
 
 	return f.err
 }
@@ -87,6 +107,7 @@ type env struct {
 	settled  map[[32]byte]bool
 	deleted  map[[32]byte]bool
 	delErr   error
+	canceled map[[32]byte]bool
 }
 
 type addCall struct {
@@ -188,6 +209,14 @@ func newEnvOn(t *testing.T, chain [32]byte) *env {
 			hash [32]byte) (bool, error) {
 
 			return e.settled[hash], nil
+		},
+		CancelInvoice: func(_ context.Context, hash [32]byte) error {
+			if e.canceled == nil {
+				e.canceled = make(map[[32]byte]bool)
+			}
+			e.canceled[hash] = true
+
+			return nil
 		},
 		DeleteCanceledInvoice: func(_ context.Context,
 			hash [32]byte) error {
@@ -297,7 +326,7 @@ func (e *env) inbound(ir *bolt12.InvoiceRequest, pathID []byte,
 	require.NoError(e.t, stream.Encode(&buf))
 	raw := buf.Bytes()
 	msg := &onionmsg.Inbound{
-		Peer:           [33]byte{2, 1},
+		Peer:           testPeer,
 		InvoiceRequest: ir,
 		PathID:         pathID,
 		Records: record.CustomSet{
@@ -853,7 +882,114 @@ func TestServeOfferWithoutIssuerID(t *testing.T) {
 		Description: "hidden, no paths", NoIssuerID: true,
 		NoPaths: true,
 	})
-	require.ErrorIs(t, err, offers.ErrNoIssuerIDNeedsPaths)
+	require.ErrorIs(t, err, offers.ErrNoIssuerIDPathsConflict)
+}
+
+// TestReplyRouting checks that replies to requests that came over one of
+// our paths leave through the peer they came from, invoices and errors
+// alike, and that only an invoice for an offer naming the node may take
+// another way when that fails.
+func TestReplyRouting(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	ctx := context.Background()
+	hiddenRec, _, err := e.manager.CreateOffer(ctx, offers.CreateParams{
+		Description: "hidden", NoIssuerID: true,
+	})
+	require.NoError(t, err)
+	hidden := e.decodeOffer(hiddenRec)
+	namedRec, _, err := e.manager.CreateOffer(ctx, offers.CreateParams{
+		Description: "named", WithPaths: true,
+	})
+	require.NoError(t, err)
+	named := e.decodeOffer(namedRec)
+	require.True(t, named.OfferIssuerID.IsSome())
+
+	peer, err := btcec.NewPrivateKey()
+	require.NoError(t, err)
+	session, err := btcec.NewPrivateKey()
+	require.NoError(t, err)
+	path, err := sphinx.BuildBlindedPath(session, []*sphinx.HopInfo{
+		{NodePub: peer.PubKey(), PlainText: []byte{1}},
+		{NodePub: e.nodeKey.PubKey(), PlainText: []byte{2}},
+	})
+	require.NoError(t, err)
+	over := func(ir *bolt12.InvoiceRequest,
+		rec *offers.Record) *onionmsg.Inbound {
+
+		msg := e.inbound(ir, rec.PathSecret[:], true)
+		msg.PathKey = path.LastEphemeralKey
+
+		return msg
+	}
+	last := func() sent { return e.msgr.sent[len(e.msgr.sent)-1] }
+	fromPeer := func(s sent) {
+		require.NotNil(t, s.firstHop)
+		require.True(t, s.firstHop.IsEqual(testPeerKey.PubKey()))
+	}
+
+	// An invoice for each, and an error for a request that fails
+	// validation over a path, all leave through the peer.
+	ir, _ := e.request(hidden, 1000, nil)
+	e.server.Handle(ctx, over(ir, hiddenRec))
+	fromPeer(last())
+	e.lastInvoice()
+	ir, _ = e.request(named, 1000, nil)
+	e.server.Handle(ctx, over(ir, namedRec))
+	fromPeer(last())
+	e.lastInvoice()
+	bad, _ := e.request(hidden, 1000, nil)
+	bad.Signature = tlv.SomeRecordT(
+		tlv.NewPrimitiveRecord[tlv.TlvType240]([64]byte{1}),
+	)
+	e.server.Handle(ctx, over(bad, hiddenRec))
+	fromPeer(last())
+	e.lastError()
+
+	// A request not over our paths is answered the usual way.
+	plain, _, err := e.manager.CreateOffer(ctx, offers.CreateParams{
+		Description: "plain", NoPaths: true,
+	})
+	require.NoError(t, err)
+	ir, _ = e.request(e.decodeOffer(plain), 1000, nil)
+	e.server.Handle(ctx, e.inbound(ir, nil, true))
+	require.Nil(t, last().firstHop)
+	e.lastInvoice()
+
+	// When the peer can't carry it: a hidden offer's invoice and any
+	// error are dropped, even an error for a request claiming to be for
+	// an offer that names the node; a named offer's invoice goes the
+	// usual way.
+	e.msgr.firstHopErr = errors.New("no route from the first hop")
+	n := len(e.msgr.sent)
+	ir, _ = e.request(hidden, 2000, nil)
+	e.server.Handle(ctx, over(ir, hiddenRec))
+	e.server.Handle(ctx, over(bad, hiddenRec))
+	badNamed, _ := e.request(named, 2000, nil)
+	badNamed.Signature = bad.Signature
+	e.server.Handle(ctx, over(badNamed, hiddenRec))
+	require.Len(t, e.msgr.sent, n)
+	ir, _ = e.request(named, 3000, nil)
+	e.server.Handle(ctx, over(ir, namedRec))
+	require.Len(t, e.msgr.sent, n+1)
+	require.Nil(t, last().firstHop)
+	e.lastInvoice()
+	e.msgr.firstHopErr = nil
+
+	// An invoice that fails after the registry's was made frees it: no
+	// path key to sign the hidden offer's invoice with.
+	ir, _ = e.request(hidden, 4000, nil)
+	msg := over(ir, hiddenRec)
+	msg.PathKey = nil
+	e.server.Handle(ctx, msg)
+	var hash [32]byte
+	hash[0] = byte(len(e.added))
+	require.True(t, e.canceled[hash], "unsent invoice cancelled")
+	require.True(t, e.deleted[hash], "and deleted")
+	fromPeer(last())
+	require.Equal(t, "cannot issue an invoice right now",
+		e.lastError().Message)
 }
 
 // TestRateLimit drops requests over the global and the per-peer limits.

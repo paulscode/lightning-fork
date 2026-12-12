@@ -86,11 +86,16 @@ var (
 		"other")
 
 	// ErrNoIssuerIDNeedsPaths is returned when an offer is to leave out
-	// its issuer id but cannot carry blinded paths: forbidden, or none can
-	// be built (no peer to start one at). Without paths it would name no
+	// its issuer id but no blinded path can be built for it (no channel
+	// peer that relays onion messages to start one at). Without paths it would name no
 	// way to reach the node at all.
 	ErrNoIssuerIDNeedsPaths = errors.New("an offer without the node id " +
 		"needs blinded paths, and none could be built")
+
+	// ErrNoIssuerIDPathsConflict is returned when an offer is to leave
+	// out its issuer id and also to carry no blinded paths.
+	ErrNoIssuerIDPathsConflict = errors.New("an offer without the node " +
+		"id needs blinded paths: no_issuer_id and no_paths conflict")
 
 	// ErrNoIssuerIDUnsupported is returned when an offer is to leave out
 	// its issuer id on a node that cannot sign its invoices then: one
@@ -407,7 +412,7 @@ func (m *Manager) CreateOffer(ctx context.Context,
 		return nil, false, ErrPathsConflict
 	}
 	if params.NoIssuerID && params.NoPaths {
-		return nil, false, ErrNoIssuerIDNeedsPaths
+		return nil, false, ErrNoIssuerIDPathsConflict
 	}
 	if params.NoIssuerID && !m.cfg.CanOmitIssuerID {
 		return nil, false, ErrNoIssuerIDUnsupported
@@ -498,11 +503,11 @@ func (m *Manager) CreateOffer(ctx context.Context,
 					lnwire.BlindedPaths{Paths: paths},
 				),
 			)
-		} else {
+		} else if !params.NoIssuerID {
 			log.Warnf("No introduction peer for offer paths; the " +
 				"offer names the node id only")
 		}
-	} else if wantPaths {
+	} else if wantPaths && !params.NoIssuerID {
 		log.Warnf("Offer paths wanted but no path builder is " +
 			"configured; the offer names the node id only")
 	}
