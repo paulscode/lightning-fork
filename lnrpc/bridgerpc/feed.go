@@ -294,10 +294,13 @@ const (
 	coinCodexKeep = 3 * coinCodexInterval
 
 	// coinCodexMaxGap is how far NonKYC's price may be from CoinCodex's,
-	// as a fraction, before nothing is quoted. Wide: CoinCodex follows
-	// the market minutes late, and a fast move is the breaker's to stop.
-	// What it catches is a book far from where the coin trades: a
-	// broken one, or an answer that is not the market's.
+	// as a fraction, before the fee is widened as if CoinCodex could not
+	// be read. Wide: CoinCodex follows the market minutes late, and a fast
+	// move is the breaker's to stop. Past it, CoinCodex is no bound at
+	// all: built on little volume, it has read 40% over the book one day
+	// and 20% under it the next while the book traded where it said, and
+	// refusing on it then closed the bridge for days. A broken book is
+	// still caught by the cross-check against XBT_USDT and by the breaker.
 	coinCodexMaxGap = 0.10
 
 	// anchorWindow is how far back the anchor's median reaches, and
@@ -845,10 +848,10 @@ func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 	}
 	p.volatility = r.Volatility
 
-	// CoinCodex bounds the price from outside the exchange. After the
+	// CoinCodex checks the price from outside the exchange, widening the
+	// fee while it cannot be read or reads far from the book. After the
 	// breaker, which a fast move must still trip: CoinCodex follows the
-	// market minutes late, and refusing on it alone would let quoting
-	// resume, once it caught up, without the breaker's cooldown.
+	// market minutes late.
 	if !positive(f.cc.value) || now.Sub(f.cc.at) > coinCodexMaxAge ||
 		now.Sub(f.ccRead) > coinCodexKeep {
 
@@ -860,13 +863,13 @@ func (f *feed) measure(ctx context.Context) (poll, float64, error, bool) {
 		if gap := math.Abs(direct0-bound) / math.Min(direct0,
 			bound); gap > coinCodexMaxGap {
 
-			err := fmt.Errorf("%w: %s's %s market says %.8g; "+
-				"CoinCodex's price over BTC/USD says %.8g, "+
-				"%.1f%% apart, more than the %.0f%% allowed",
-				rate.ErrDisagreement, venueDirect, pairDirect,
-				direct0, bound, gap*100, coinCodexMaxGap*100)
-
-			return poll{}, cross, err, true
+			note(unverifiedSpread, "%s's %s market says "+
+				"%.8g; CoinCodex's price over BTC/USD says "+
+				"%.8g, %.1f%% apart, more than the %.0f%% "+
+				"it bounds; fee widened %.1f%%",
+				venueDirect, pairDirect, direct0, bound,
+				gap*100, coinCodexMaxGap*100,
+				unverifiedSpread*100)
 		}
 	}
 

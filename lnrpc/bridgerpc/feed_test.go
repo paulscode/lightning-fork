@@ -1047,10 +1047,10 @@ func TestAPausedMarketRefuses(t *testing.T) {
 	}
 }
 
-// CoinCodex bounds the price from outside the exchange: asked every five
-// minutes, it refuses a book more than 10% from it, and while it cannot be
-// read the fee is widened and Status says so. An answer for another coin, or
-// one long out of date, is not read.
+// CoinCodex checks the price from outside the exchange: asked every five
+// minutes, it widens the fee for a book more than 10% from it, and while it
+// cannot be read, and Status says so. An answer for another coin, or one long
+// out of date, is not read.
 func TestCoinCodexBoundsThePrice(t *testing.T) {
 	m := newMarket(feedStart)
 	f := testFeed(t, m)
@@ -1065,16 +1065,25 @@ func TestCoinCodexBoundsThePrice(t *testing.T) {
 		t.Errorf("CoinCodex asked %d times in ten minutes, wanted 2", n)
 	}
 
-	// 12% under the book: refused.
-	m = newMarket(feedStart)
-	m.coinCodex(0.00603 / 1.12 * fakeUSD)
-	f = testFeed(t, m)
-	f.read(context.Background())
-	_, err := f.quoteRate()
-	if !errors.Is(err, rate.ErrDisagreement) ||
-		!strings.Contains(err.Error(), "CoinCodex") {
+	// 12% under the book, or 40% over it: priced on the book, widened.
+	for _, off := range []float64{1 / 1.12, 1.40} {
+		m = newMarket(feedStart)
+		m.coinCodex(0.00603 * off * fakeUSD)
+		f = testFeed(t, m)
+		f.read(context.Background())
+		got, err := f.quoteRate()
+		if err != nil {
+			t.Fatalf("CoinCodex at %.2f of the book refused: %v",
+				off, err)
+		}
+		if !hasNote(got, "more than the 10% it bounds; fee widened") {
+			t.Errorf("CoinCodex at %.2f: notes %q", off, got.notes)
+		}
+		if _, extra := sideOf(t, got, false); !near(extra,
+			unverifiedSpread) {
 
-		t.Fatalf("want CoinCodex's bound to refuse, got %v", err)
+			t.Errorf("CoinCodex at %.2f: widened %g", off, extra)
+		}
 	}
 
 	// 8% over: within it.
