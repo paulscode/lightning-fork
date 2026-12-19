@@ -679,6 +679,18 @@ func validateShutdownScript(upfrontScript, peerScript lnwire.DeliveryAddress,
 	return nil
 }
 
+// validateRemoteShutdown checks the delivery script in our peer's Shutdown
+// message. It defers to the same helper the RBF closer uses, so both closers
+// reject an absent script, enforce any upfront shutdown script on record, and
+// apply the same script-form checks.
+func (c *ChanCloser) validateRemoteShutdown(msg lnwire.Shutdown) error {
+	upfrontScript := c.cfg.Channel.RemoteUpfrontShutdownScript()
+
+	return validateRemoteDeliveryScript(
+		fn.Some(upfrontScript), msg.Address, *c.cfg.ChainParams,
+	)
+}
+
 // ReceiveShutdown takes a raw Shutdown message and uses it to try and advance
 // the ChanCloser state machine, failing if it is coming in at an invalid time.
 // If appropriate, it will also generate a Shutdown message of its own to send
@@ -731,10 +743,7 @@ func (c *ChanCloser) ReceiveShutdown(msg lnwire.Shutdown) (
 
 		// If the remote node opened the channel with option upfront
 		// shutdown script, check that the script they provided matches.
-		if err := validateShutdownScript(
-			c.cfg.Channel.RemoteUpfrontShutdownScript(),
-			msg.Address, c.cfg.ChainParams,
-		); err != nil {
+		if err := c.validateRemoteShutdown(msg); err != nil {
 			return noShutdown, err
 		}
 
@@ -782,10 +791,7 @@ func (c *ChanCloser) ReceiveShutdown(msg lnwire.Shutdown) (
 	case closeShutdownInitiated:
 		// If the remote node opened the channel with option upfront
 		// shutdown script, check that the script they provided matches.
-		if err := validateShutdownScript(
-			c.cfg.Channel.RemoteUpfrontShutdownScript(),
-			msg.Address, c.cfg.ChainParams,
-		); err != nil {
+		if err := c.validateRemoteShutdown(msg); err != nil {
 			return noShutdown, err
 		}
 
