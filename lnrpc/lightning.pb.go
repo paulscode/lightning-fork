@@ -5303,8 +5303,10 @@ type PendingSplice struct {
 	NewChannelPoint string `protobuf:"bytes,17,opt,name=new_channel_point,json=newChannelPoint,proto3" json:"new_channel_point,omitempty"`
 	// The channel's capacity once the splice locks.
 	NewCapacitySat int64 `protobuf:"varint,18,opt,name=new_capacity_sat,json=newCapacitySat,proto3" json:"new_capacity_sat,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The splice transaction's fee rate in sat/kw, not rounded to sat/vbyte.
+	SatPerKw      uint64 `protobuf:"varint,19,opt,name=sat_per_kw,json=satPerKw,proto3" json:"sat_per_kw,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PendingSplice) Reset() {
@@ -5463,6 +5465,13 @@ func (x *PendingSplice) GetNewCapacitySat() int64 {
 	return 0
 }
 
+func (x *PendingSplice) GetSatPerKw() uint64 {
+	if x != nil {
+		return x.SatPerKw
+	}
+	return 0
+}
+
 // The most recent splice of a channel that ended.
 type LastSplice struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -5587,7 +5596,7 @@ type EstimateSpliceRequest struct {
 	//Add everything the wallet can spend after the fee, or move out everything
 	//this node's balance allows after the fee and reserves.
 	UseMax bool `protobuf:"varint,4,opt,name=use_max,json=useMax,proto3" json:"use_max,omitempty"`
-	// The fee rate. Zero: from target_conf.
+	// The fee rate in sat/vbyte. Zero: from sat_per_kw or target_conf.
 	SatPerVbyte uint64 `protobuf:"varint,5,opt,name=sat_per_vbyte,json=satPerVbyte,proto3" json:"sat_per_vbyte,omitempty"`
 	// The confirmation target for the fee rate. Zero with no rate: 6.
 	TargetConf int32 `protobuf:"varint,6,opt,name=target_conf,json=targetConf,proto3" json:"target_conf,omitempty"`
@@ -5599,7 +5608,12 @@ type EstimateSpliceRequest struct {
 	//For SPLICE_IN, the only coins of the wallet the splice may spend (coin
 	//control), at most 251. Only confirmed P2WKH and P2TR coins can be spent,
 	//never coinbase outputs. Empty: the wallet chooses.
-	Outpoints     []*OutPoint `protobuf:"bytes,8,rep,name=outpoints,proto3" json:"outpoints,omitempty"`
+	Outpoints []*OutPoint `protobuf:"bytes,8,rep,name=outpoints,proto3" json:"outpoints,omitempty"`
+	// The fee rate in sat/kw (sat per 1000 weight units), for a rate between
+	// whole sat/vbyte: 1.1 sat/vbyte is 275 sat/kw. 250 is taken as 1
+	// sat/vbyte is. Zero: from sat_per_vbyte or target_conf. Setting both
+	// sat_per_vbyte and sat_per_kw is an error.
+	SatPerKw      uint64 `protobuf:"varint,9,opt,name=sat_per_kw,json=satPerKw,proto3" json:"sat_per_kw,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5690,6 +5704,13 @@ func (x *EstimateSpliceRequest) GetOutpoints() []*OutPoint {
 	return nil
 }
 
+func (x *EstimateSpliceRequest) GetSatPerKw() uint64 {
+	if x != nil {
+		return x.SatPerKw
+	}
+	return 0
+}
+
 type EstimateSpliceResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The splice transaction's fee, all of it paid by this node.
@@ -5729,7 +5750,12 @@ type EstimateSpliceResponse struct {
 	//outputs, at most 251), "below_min", "above_max_out", "fee_below_floor",
 	//"reserve_on_change", "close_address_set", "node_cap", or one of
 	//Channel.splice_status's values.
-	RefusalCode   string `protobuf:"bytes,15,opt,name=refusal_code,json=refusalCode,proto3" json:"refusal_code,omitempty"`
+	RefusalCode string `protobuf:"bytes,15,opt,name=refusal_code,json=refusalCode,proto3" json:"refusal_code,omitempty"`
+	// The fee rate used, in sat/kw: sat_per_vbyte is it rounded down.
+	SatPerKw uint64 `protobuf:"varint,16,opt,name=sat_per_kw,json=satPerKw,proto3" json:"sat_per_kw,omitempty"`
+	// The lowest fee rate accepted without forcing it, in sat/kw:
+	// min_sat_per_vbyte is it rounded down.
+	MinSatPerKw   uint64 `protobuf:"varint,17,opt,name=min_sat_per_kw,json=minSatPerKw,proto3" json:"min_sat_per_kw,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5869,6 +5895,20 @@ func (x *EstimateSpliceResponse) GetRefusalCode() string {
 	return ""
 }
 
+func (x *EstimateSpliceResponse) GetSatPerKw() uint64 {
+	if x != nil {
+		return x.SatPerKw
+	}
+	return 0
+}
+
+func (x *EstimateSpliceResponse) GetMinSatPerKw() uint64 {
+	if x != nil {
+		return x.MinSatPerKw
+	}
+	return 0
+}
+
 type SpliceChannelRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The channel, by its current or original channel point.
@@ -5879,7 +5919,7 @@ type SpliceChannelRequest struct {
 	AmountSat int64 `protobuf:"varint,3,opt,name=amount_sat,json=amountSat,proto3" json:"amount_sat,omitempty"`
 	// As in EstimateSpliceRequest.
 	UseMax bool `protobuf:"varint,4,opt,name=use_max,json=useMax,proto3" json:"use_max,omitempty"`
-	// The fee rate. Zero: from target_conf.
+	// The fee rate in sat/vbyte. Zero: from sat_per_kw or target_conf.
 	SatPerVbyte uint64 `protobuf:"varint,5,opt,name=sat_per_vbyte,json=satPerVbyte,proto3" json:"sat_per_vbyte,omitempty"`
 	// The confirmation target for the fee rate. Zero with no rate: 6.
 	TargetConf int32 `protobuf:"varint,6,opt,name=target_conf,json=targetConf,proto3" json:"target_conf,omitempty"`
@@ -5895,7 +5935,9 @@ type SpliceChannelRequest struct {
 	//For SPLICE_IN, the only coins of the wallet the splice may spend (coin
 	//control), at most 251. Only confirmed P2WKH and P2TR coins can be spent,
 	//never coinbase outputs. Empty: the wallet chooses.
-	Outpoints     []*OutPoint `protobuf:"bytes,9,rep,name=outpoints,proto3" json:"outpoints,omitempty"`
+	Outpoints []*OutPoint `protobuf:"bytes,9,rep,name=outpoints,proto3" json:"outpoints,omitempty"`
+	// As in EstimateSpliceRequest: the fee rate in sat/kw.
+	SatPerKw      uint64 `protobuf:"varint,10,opt,name=sat_per_kw,json=satPerKw,proto3" json:"sat_per_kw,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5991,6 +6033,13 @@ func (x *SpliceChannelRequest) GetOutpoints() []*OutPoint {
 		return x.Outpoints
 	}
 	return nil
+}
+
+func (x *SpliceChannelRequest) GetSatPerKw() uint64 {
+	if x != nil {
+		return x.SatPerKw
+	}
+	return 0
 }
 
 type SpliceUpdate struct {
@@ -20376,7 +20425,7 @@ const file_lightning_proto_rawDesc = "" +
 	"lastSplice\x125\n" +
 	"\x16original_channel_point\x18\xed\a \x01(\tR\x14originalChannelPoint\x12-\n" +
 	"\x10original_chan_id\x18\xee\a \x01(\x04B\x020\x01R\x0eoriginalChanId\x120\n" +
-	"\x13independent_secrets\x18\xd1\x0f \x01(\bR\x12independentSecrets\"\xf6\x04\n" +
+	"\x13independent_secrets\x18\xd1\x0f \x01(\bR\x12independentSecrets\"\x94\x05\n" +
 	"\rPendingSplice\x12.\n" +
 	"\tinitiator\x18\x01 \x01(\x0e2\x10.lnrpc.InitiatorR\tinitiator\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12&\n" +
@@ -20398,7 +20447,9 @@ const file_lightning_proto_rawDesc = "" +
 	"\frelay_status\x18\x0f \x01(\tR\vrelayStatus\x12!\n" +
 	"\frelay_reason\x18\x10 \x01(\tR\vrelayReason\x12*\n" +
 	"\x11new_channel_point\x18\x11 \x01(\tR\x0fnewChannelPoint\x12(\n" +
-	"\x10new_capacity_sat\x18\x12 \x01(\x03R\x0enewCapacitySat\"\x92\x02\n" +
+	"\x10new_capacity_sat\x18\x12 \x01(\x03R\x0enewCapacitySat\x12\x1c\n" +
+	"\n" +
+	"sat_per_kw\x18\x13 \x01(\x04R\bsatPerKw\"\x92\x02\n" +
 	"\n" +
 	"LastSplice\x12.\n" +
 	"\tinitiator\x18\x01 \x01(\x0e2\x10.lnrpc.InitiatorR\tinitiator\x12&\n" +
@@ -20408,7 +20459,7 @@ const file_lightning_proto_rawDesc = "" +
 	"\x04time\x18\x05 \x01(\x03R\x04time\x12\x18\n" +
 	"\aoutcome\x18\x06 \x01(\tR\aoutcome\x12\x16\n" +
 	"\x06reason\x18\a \x01(\tR\x06reason\x12(\n" +
-	"\x10reason_from_peer\x18\b \x01(\bR\x0ereasonFromPeer\"\xc7\x02\n" +
+	"\x10reason_from_peer\x18\b \x01(\bR\x0ereasonFromPeer\"\xe5\x02\n" +
 	"\x15EstimateSpliceRequest\x128\n" +
 	"\rchannel_point\x18\x01 \x01(\v2\x13.lnrpc.ChannelPointR\fchannelPoint\x124\n" +
 	"\tdirection\x18\x02 \x01(\x0e2\x16.lnrpc.SpliceDirectionR\tdirection\x12\x1d\n" +
@@ -20419,7 +20470,9 @@ const file_lightning_proto_rawDesc = "" +
 	"\vtarget_conf\x18\x06 \x01(\x05R\n" +
 	"targetConf\x12\x12\n" +
 	"\x04addr\x18\a \x01(\tR\x04addr\x12-\n" +
-	"\toutpoints\x18\b \x03(\v2\x0f.lnrpc.OutPointR\toutpoints\"\xac\x04\n" +
+	"\toutpoints\x18\b \x03(\v2\x0f.lnrpc.OutPointR\toutpoints\x12\x1c\n" +
+	"\n" +
+	"sat_per_kw\x18\t \x01(\x04R\bsatPerKw\"\xef\x04\n" +
 	"\x16EstimateSpliceResponse\x12\x17\n" +
 	"\afee_sat\x18\x01 \x01(\x03R\x06feeSat\x12\x16\n" +
 	"\x06vbytes\x18\x02 \x01(\x03R\x06vbytes\x12\"\n" +
@@ -20439,7 +20492,10 @@ const file_lightning_proto_rawDesc = "" +
 	"\n" +
 	"lock_depth\x18\r \x01(\rR\tlockDepth\x12.\n" +
 	"\x13destination_is_ours\x18\x0e \x01(\bR\x11destinationIsOurs\x12!\n" +
-	"\frefusal_code\x18\x0f \x01(\tR\vrefusalCode\"\xea\x02\n" +
+	"\frefusal_code\x18\x0f \x01(\tR\vrefusalCode\x12\x1c\n" +
+	"\n" +
+	"sat_per_kw\x18\x10 \x01(\x04R\bsatPerKw\x12#\n" +
+	"\x0emin_sat_per_kw\x18\x11 \x01(\x04R\vminSatPerKw\"\x88\x03\n" +
 	"\x14SpliceChannelRequest\x128\n" +
 	"\rchannel_point\x18\x01 \x01(\v2\x13.lnrpc.ChannelPointR\fchannelPoint\x124\n" +
 	"\tdirection\x18\x02 \x01(\x0e2\x16.lnrpc.SpliceDirectionR\tdirection\x12\x1d\n" +
@@ -20451,7 +20507,10 @@ const file_lightning_proto_rawDesc = "" +
 	"targetConf\x12\x12\n" +
 	"\x04addr\x18\a \x01(\tR\x04addr\x12\"\n" +
 	"\rforce_low_fee\x18\b \x01(\bR\vforceLowFee\x12-\n" +
-	"\toutpoints\x18\t \x03(\v2\x0f.lnrpc.OutPointR\toutpoints\"\xcc\x01\n" +
+	"\toutpoints\x18\t \x03(\v2\x0f.lnrpc.OutPointR\toutpoints\x12\x1c\n" +
+	"\n" +
+	"sat_per_kw\x18\n" +
+	" \x01(\x04R\bsatPerKw\"\xcc\x01\n" +
 	"\fSpliceUpdate\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x12\n" +
 	"\x04txid\x18\x02 \x01(\tR\x04txid\x12*\n" +

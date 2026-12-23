@@ -54,6 +54,15 @@ func TestRPCPendingSplice(t *testing.T) {
 	require.Equal(t, int64(1_000), ps.FeeSat)
 	require.Equal(t, int64(1_000), ps.OurFeeSat)
 	require.Equal(t, uint64(10), ps.SatPerVbyte)
+	require.Equal(t, uint64(2_500), ps.SatPerKw)
+
+	// A rate between whole sat/vbyte shows rounded down, and exact in
+	// sat/kw.
+	rec.Negotiation.FeeRate = 275
+	ps = rpcPendingSplice(rec)
+	require.Equal(t, uint64(1), ps.SatPerVbyte)
+	require.Equal(t, uint64(275), ps.SatPerKw)
+	rec.Negotiation.FeeRate = 2_500
 
 	rec.Negotiation.OurTxSignatures = &lnwire.TxSignatures{}
 	rec.Negotiation.TheirTxSignatures = &lnwire.TxSignatures{}

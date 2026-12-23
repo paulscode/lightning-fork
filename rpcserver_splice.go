@@ -136,14 +136,27 @@ func (r *rpcServer) spliceStatus(
 // the channel's balance in fees.
 const maxSpliceSatPerVByte = 10_000
 
-// spliceFeeRate returns the fee rate a request asks for: a rate, or a
-// confirmation target (6 when neither is given).
-func (r *rpcServer) spliceFeeRate(satPerVByte uint64,
+// maxSpliceSatPerKw is maxSpliceSatPerVByte in sat/kw.
+const maxSpliceSatPerKw = maxSpliceSatPerVByte * 250
+
+// spliceFeeRate returns the fee rate a request asks for: a rate in sat/vbyte
+// or in sat/kw, or a confirmation target (6 when none is given). A rate in
+// sat/kw is taken as it is, as FundPsbt's sat_per_kw is, except 250 sat/kw:
+// that is 1 sat/vbyte, raised to a floor that shows as 1 sat/vbyte as the
+// sweeper raises it.
+func (r *rpcServer) spliceFeeRate(satPerVByte, satPerKw uint64,
 	targetConf int32) (chainfee.SatPerKWeight, error) {
 
 	est := r.server.cc.FeeEstimator
-	if satPerVByte > 0 {
+	switch {
+	case satPerVByte > 0:
 		return splice.RequestedFeeRate(satPerVByte, est), nil
+
+	case satPerKw == uint64(chainfee.AbsoluteFeePerKwFloor):
+		return splice.RequestedFeeRate(1, est), nil
+
+	case satPerKw > 0:
+		return chainfee.SatPerKWeight(satPerKw), nil
 	}
 	if targetConf <= 0 {
 		targetConf = 6
@@ -223,8 +236,9 @@ func (r *rpcServer) closeDestination(
 }
 
 // checkSpliceRanges refuses a request's amount and fee rate out of range: a
-// mistyped rate would pay the channel's balance in fees.
-func checkSpliceRanges(amount int64, satPerVByte uint64) error {
+// mistyped rate would pay the channel's balance in fees. A rate may be given
+// in sat/vbyte or in sat/kw, not both.
+func checkSpliceRanges(amount int64, satPerVByte, satPerKw uint64) error {
 	switch {
 	case amount < 0:
 		return status.Error(codes.InvalidArgument, "negative amount")
@@ -233,7 +247,11 @@ func checkSpliceRanges(amount int64, satPerVByte uint64) error {
 		return status.Error(codes.InvalidArgument,
 			"amount above the most that can exist")
 
-	case satPerVByte > maxSpliceSatPerVByte:
+	case satPerVByte > 0 && satPerKw > 0:
+		return status.Error(codes.InvalidArgument,
+			"sat_per_vbyte and sat_per_kw both set")
+
+	case satPerVByte > maxSpliceSatPerVByte, satPerKw > maxSpliceSatPerKw:
 		return status.Errorf(codes.InvalidArgument,
 			"fee rate above %d sat/vB", maxSpliceSatPerVByte)
 	}
@@ -265,7 +283,7 @@ func spliceOutpoints(direction lnrpc.SpliceDirection,
 // spliceRequest turns the RPC's request into the machine's.
 func (r *rpcServer) spliceRequest(ch *channeldb.OpenChannel,
 	direction lnrpc.SpliceDirection, amount int64, useMax bool,
-	satPerVByte uint64, targetConf int32, addr string,
+	satPerVByte, satPerKw uint64, targetConf int32, addr string,
 	force bool, outpoints []*lnrpc.OutPoint) (splice.Request, bool,
 	error) {
 
@@ -273,16 +291,16 @@ func (r *rpcServer) spliceRequest(ch *channeldb.OpenChannel,
 		Amount: btcutil.Amount(amount), UseMax: useMax,
 		ForceLowFee: force,
 	}
-	if err := checkSpliceRanges(amount, satPerVByte); err != nil {
+	err := checkSpliceRanges(amount, satPerVByte, satPerKw)
+	if err != nil {
 		return req, false, err
 	}
 
-	var err error
 	req.Outpoints, err = spliceOutpoints(direction, outpoints)
 	if err != nil {
 		return req, false, err
 	}
-	req.FeeRate, err = r.spliceFeeRate(satPerVByte, targetConf)
+	req.FeeRate, err = r.spliceFeeRate(satPerVByte, satPerKw, targetConf)
 	if err != nil {
 		return req, false, err
 	}
@@ -323,7 +341,8 @@ func (r *rpcServer) EstimateSplice(_ context.Context,
 	in *lnrpc.EstimateSpliceRequest) (*lnrpc.EstimateSpliceResponse,
 	error) {
 
-	if err := checkSpliceRanges(in.AmountSat, in.SatPerVbyte); err != nil {
+	err := checkSpliceRanges(in.AmountSat, in.SatPerVbyte, in.SatPerKw)
+	if err != nil {
 		return nil, err
 	}
 	ch, err := r.spliceChannel(in.ChannelPoint)
@@ -339,7 +358,9 @@ func (r *rpcServer) EstimateSplice(_ context.Context,
 	// The same fee rate the splice would use, and the destination it
 	// would pay; an estimate of funds out to our wallet doesn't make a
 	// fresh address, a P2TR placeholder weighs the same.
-	feeRate, err := r.spliceFeeRate(in.SatPerVbyte, in.TargetConf)
+	feeRate, err := r.spliceFeeRate(
+		in.SatPerVbyte, in.SatPerKw, in.TargetConf,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -451,11 +472,13 @@ func (r *rpcServer) EstimateSplice(_ context.Context,
 		FeeSat:            int64(est.Fee),
 		Vbytes:            (est.Weight + 3) / 4,
 		SatPerVbyte:       uint64(feeRate.FeePerVByte()),
+		SatPerKw:          uint64(feeRate),
 		AmountSat:         int64(est.Amount),
 		MinSat:            int64(est.Min),
 		MaxInSat:          int64(est.MaxIn),
 		MaxOutSat:         int64(est.MaxOut),
 		MinSatPerVbyte:    uint64(est.Floor.Rate.FeePerVByte()),
+		MinSatPerKw:       uint64(est.Floor.Rate),
 		FeeEstimateSource: string(est.Floor.Source),
 		AnchorReserveSat:  int64(reserve),
 		NewCapacitySat:    int64(est.NewCapacity),
@@ -486,7 +509,8 @@ func (r *rpcServer) SpliceChannel(in *lnrpc.SpliceChannelRequest,
 
 	req, _, err := r.spliceRequest(
 		ch, in.Direction, in.AmountSat, in.UseMax, in.SatPerVbyte,
-		in.TargetConf, in.Addr, in.ForceLowFee, in.Outpoints,
+		in.SatPerKw, in.TargetConf, in.Addr, in.ForceLowFee,
+		in.Outpoints,
 	)
 	if err != nil {
 		return err
@@ -837,6 +861,7 @@ func rpcPendingSplice(rec *channeldb.SpliceRecord) *lnrpc.PendingSplice {
 		ps.Initiator = lnrpc.Initiator_INITIATOR_LOCAL
 	}
 	ps.SatPerVbyte = uint64(chainfee.SatPerKWeight(n.FeeRate).FeePerVByte())
+	ps.SatPerKw = uint64(n.FeeRate)
 	ps.BroadcastHeight = n.BroadcastHeight
 	ps.WeLocked = n.LockedSent
 	ps.PeerLocked = n.LockedReceived

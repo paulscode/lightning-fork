@@ -5139,7 +5139,7 @@
         "sat_per_vbyte": {
           "type": "string",
           "format": "uint64",
-          "description": "The fee rate. Zero: from target_conf."
+          "description": "The fee rate in sat/vbyte. Zero: from sat_per_kw or target_conf."
         },
         "target_conf": {
           "type": "integer",
@@ -5157,6 +5157,11 @@
             "$ref": "#/definitions/lnrpcOutPoint"
           },
           "description": "For SPLICE_IN, the only coins of the wallet the splice may spend (coin\ncontrol), at most 251. Only confirmed P2WKH and P2TR coins can be spent,\nnever coinbase outputs. Empty: the wallet chooses."
+        },
+        "sat_per_kw": {
+          "type": "string",
+          "format": "uint64",
+          "description": "The fee rate in sat/kw (sat per 1000 weight units), for a rate between\nwhole sat/vbyte: 1.1 sat/vbyte is 275 sat/kw. 250 is taken as 1\nsat/vbyte is. Zero: from sat_per_vbyte or target_conf. Setting both\nsat_per_vbyte and sat_per_kw is an error."
         }
       }
     },
@@ -5234,6 +5239,16 @@
         "refusal_code": {
           "type": "string",
           "description": "Empty when the splice is possible; otherwise why not: \"insufficient_funds\",\n\"immature_inputs\", \"unknown_coin\" (an outpoint asked for isn't a coin the\nsplice can spend: only confirmed P2WKH and P2TR coins, never coinbase\noutputs, at most 251), \"below_min\", \"above_max_out\", \"fee_below_floor\",\n\"reserve_on_change\", \"close_address_set\", \"node_cap\", or one of\nChannel.splice_status's values."
+        },
+        "sat_per_kw": {
+          "type": "string",
+          "format": "uint64",
+          "description": "The fee rate used, in sat/kw: sat_per_vbyte is it rounded down."
+        },
+        "min_sat_per_kw": {
+          "type": "string",
+          "format": "uint64",
+          "description": "The lowest fee rate accepted without forcing it, in sat/kw:\nmin_sat_per_vbyte is it rounded down."
         }
       }
     },
@@ -7467,6 +7482,11 @@
           "type": "string",
           "format": "int64",
           "description": "The channel's capacity once the splice locks."
+        },
+        "sat_per_kw": {
+          "type": "string",
+          "format": "uint64",
+          "description": "The splice transaction's fee rate in sat/kw, not rounded to sat/vbyte."
         }
       },
       "description": "A splice that has started and not yet locked or ended."
@@ -8111,7 +8131,7 @@
         "sat_per_vbyte": {
           "type": "string",
           "format": "uint64",
-          "description": "The fee rate. Zero: from target_conf."
+          "description": "The fee rate in sat/vbyte. Zero: from sat_per_kw or target_conf."
         },
         "target_conf": {
           "type": "integer",
@@ -8133,6 +8153,11 @@
             "$ref": "#/definitions/lnrpcOutPoint"
           },
           "description": "For SPLICE_IN, the only coins of the wallet the splice may spend (coin\ncontrol), at most 251. Only confirmed P2WKH and P2TR coins can be spent,\nnever coinbase outputs. Empty: the wallet chooses."
+        },
+        "sat_per_kw": {
+          "type": "string",
+          "format": "uint64",
+          "description": "As in EstimateSpliceRequest: the fee rate in sat/kw."
         }
       }
     },

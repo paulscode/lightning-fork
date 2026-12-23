@@ -4,7 +4,9 @@ import (
 	"testing"
 
 	"github.com/btcsuite/btcd/btcutil"
+	"github.com/lightningnetwork/lnd/chainreg"
 	"github.com/lightningnetwork/lnd/lnrpc"
+	"github.com/lightningnetwork/lnd/lnwallet/chainfee"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -48,16 +50,21 @@ func TestSpliceRequestRanges(t *testing.T) {
 	for _, tc := range []struct {
 		amount int64
 		rate   uint64
+		rateKw uint64
 		want   string
 	}{
 		{amount: -1, want: "negative amount"},
 		{amount: btcutil.MaxSatoshi + 1, want: "most that can exist"},
 		{amount: 100_000, rate: maxSpliceSatPerVByte + 1,
 			want: "fee rate above"},
+		{amount: 100_000, rateKw: maxSpliceSatPerKw + 1,
+			want: "fee rate above"},
+		{amount: 100_000, rate: 2, rateKw: 275,
+			want: "sat_per_vbyte and sat_per_kw both set"},
 	} {
 		_, _, err := r.spliceRequest(
 			nil, lnrpc.SpliceDirection_SPLICE_IN, tc.amount, false,
-			tc.rate, 0, "", false, nil,
+			tc.rate, tc.rateKw, 0, "", false, nil,
 		)
 		require.ErrorContains(t, err, tc.want)
 		require.Equal(t, codes.InvalidArgument, status.Code(err))
@@ -66,7 +73,50 @@ func TestSpliceRequestRanges(t *testing.T) {
 		_, err = r.EstimateSplice(t.Context(),
 			&lnrpc.EstimateSpliceRequest{
 				AmountSat: tc.amount, SatPerVbyte: tc.rate,
+				SatPerKw: tc.rateKw,
 			})
 		require.ErrorContains(t, err, tc.want)
 	}
+
+	// The most in sat/kw is the most in sat/vbyte.
+	require.NoError(t, checkSpliceRanges(100_000, 0, maxSpliceSatPerKw))
+}
+
+// TestSpliceFeeRateKw checks a rate in sat/kw is used as it is, between
+// whole sat/vbyte, while one in sat/vbyte and a confirmation target work as
+// before.
+func TestSpliceFeeRateKw(t *testing.T) {
+	t.Parallel()
+
+	est := chainfee.NewStaticEstimator(3_000, 253)
+	r := &rpcServer{server: &server{cc: &chainreg.ChainControl{
+		PartialChainControl: &chainreg.PartialChainControl{
+			FeeEstimator: est,
+		},
+	}}}
+
+	rate, err := r.spliceFeeRate(0, 275, 0)
+	require.NoError(t, err)
+	require.Equal(t, chainfee.SatPerKWeight(275), rate)
+	require.Equal(t, chainfee.SatPerKVByte(1_100), rate.FeePerKVByte())
+
+	// Just above the relay fee, and just below it (refused later, as
+	// below the minimum relay fee): as asked.
+	for _, kw := range []uint64{254, 252} {
+		rate, err = r.spliceFeeRate(0, kw, 0)
+		require.NoError(t, err)
+		require.EqualValues(t, kw, rate)
+	}
+
+	// 250 sat/kw is 1 sat/vbyte, raised to the relay fee as that is.
+	rate, err = r.spliceFeeRate(0, 250, 0)
+	require.NoError(t, err)
+	require.Equal(t, chainfee.SatPerKWeight(253), rate)
+	vb, err := r.spliceFeeRate(1, 0, 0)
+	require.NoError(t, err)
+	require.Equal(t, vb, rate)
+
+	rate, err = r.spliceFeeRate(0, 0, 0)
+	require.NoError(t, err)
+	require.Equal(t, chainfee.SatPerKWeight(3_000), rate)
 }

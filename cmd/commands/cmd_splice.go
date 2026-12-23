@@ -30,10 +30,17 @@ var spliceFlags = []cli.Flag{
 		Name:  "sat_per_vbyte",
 		Usage: "the fee rate in sat/vbyte",
 	},
+	cli.Uint64Flag{
+		Name: "sat_per_kw",
+		Usage: "the fee rate in sat/kw, for a rate between whole " +
+			"sat/vbyte (1.1 sat/vbyte is 275 sat/kw); not with " +
+			"sat_per_vbyte",
+	},
 	cli.Int64Flag{
 		Name: "conf_target",
 		Usage: "the confirmation target for the fee rate when " +
-			"sat_per_vbyte isn't set (default 6)",
+			"neither sat_per_vbyte nor sat_per_kw is set " +
+			"(default 6)",
 	},
 	cli.BoolFlag{
 		Name: "force_low_fee",
@@ -119,6 +126,17 @@ func estimateFlags() []cli.Flag {
 	return flags
 }
 
+// spliceFeeRate returns the --sat_per_vbyte and --sat_per_kw flags, refusing
+// both at once.
+func spliceFeeRate(ctx *cli.Context) (uint64, uint64, error) {
+	if ctx.IsSet("sat_per_vbyte") && ctx.IsSet("sat_per_kw") {
+		return 0, 0, errors.New("either sat_per_vbyte or sat_per_kw, " +
+			"not both")
+	}
+
+	return ctx.Uint64("sat_per_vbyte"), ctx.Uint64("sat_per_kw"), nil
+}
+
 // spliceChanPoint parses the --chan_point flag.
 func spliceChanPoint(ctx *cli.Context) (*lnrpc.ChannelPoint, error) {
 	if !ctx.IsSet("chan_point") {
@@ -145,13 +163,18 @@ func runSplice(ctx *cli.Context, dir lnrpc.SpliceDirection) error {
 	if err != nil {
 		return err
 	}
+	satPerVByte, satPerKw, err := spliceFeeRate(ctx)
+	if err != nil {
+		return err
+	}
 
 	stream, err := client.SpliceChannel(ctxc, &lnrpc.SpliceChannelRequest{
 		ChannelPoint: chanPoint,
 		Direction:    dir,
 		AmountSat:    ctx.Int64("amt"),
 		UseMax:       ctx.Bool("max"),
-		SatPerVbyte:  ctx.Uint64("sat_per_vbyte"),
+		SatPerVbyte:  satPerVByte,
+		SatPerKw:     satPerKw,
 		TargetConf:   int32(ctx.Int64("conf_target")),
 		Addr:         ctx.String("addr"),
 		ForceLowFee:  ctx.Bool("force_low_fee"),
@@ -204,13 +227,18 @@ func spliceEstimate(ctx *cli.Context) error {
 	if err != nil {
 		return err
 	}
+	satPerVByte, satPerKw, err := spliceFeeRate(ctx)
+	if err != nil {
+		return err
+	}
 
 	resp, err := client.EstimateSplice(ctxc, &lnrpc.EstimateSpliceRequest{
 		ChannelPoint: chanPoint,
 		Direction:    dir,
 		AmountSat:    ctx.Int64("amt"),
 		UseMax:       ctx.Bool("max"),
-		SatPerVbyte:  ctx.Uint64("sat_per_vbyte"),
+		SatPerVbyte:  satPerVByte,
+		SatPerKw:     satPerKw,
 		TargetConf:   int32(ctx.Int64("conf_target")),
 		Addr:         ctx.String("addr"),
 		Outpoints:    outpoints,

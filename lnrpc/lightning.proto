@@ -1745,6 +1745,9 @@ message PendingSplice {
 
     // The channel's capacity once the splice locks.
     int64 new_capacity_sat = 18;
+
+    // The splice transaction's fee rate in sat/kw, not rounded to sat/vbyte.
+    uint64 sat_per_kw = 19;
 }
 
 /*
@@ -1804,7 +1807,7 @@ message EstimateSpliceRequest {
     */
     bool use_max = 4;
 
-    // The fee rate. Zero: from target_conf.
+    // The fee rate in sat/vbyte. Zero: from sat_per_kw or target_conf.
     uint64 sat_per_vbyte = 5;
 
     // The confirmation target for the fee rate. Zero with no rate: 6.
@@ -1822,6 +1825,12 @@ message EstimateSpliceRequest {
     never coinbase outputs. Empty: the wallet chooses.
     */
     repeated OutPoint outpoints = 8;
+
+    // The fee rate in sat/kw (sat per 1000 weight units), for a rate between
+    // whole sat/vbyte: 1.1 sat/vbyte is 275 sat/kw. 250 is taken as 1
+    // sat/vbyte is. Zero: from sat_per_vbyte or target_conf. Setting both
+    // sat_per_vbyte and sat_per_kw is an error.
+    uint64 sat_per_kw = 9;
 }
 
 message EstimateSpliceResponse {
@@ -1879,6 +1888,13 @@ message EstimateSpliceResponse {
     Channel.splice_status's values.
     */
     string refusal_code = 15;
+
+    // The fee rate used, in sat/kw: sat_per_vbyte is it rounded down.
+    uint64 sat_per_kw = 16;
+
+    // The lowest fee rate accepted without forcing it, in sat/kw:
+    // min_sat_per_vbyte is it rounded down.
+    uint64 min_sat_per_kw = 17;
 }
 
 message SpliceChannelRequest {
@@ -1894,7 +1910,7 @@ message SpliceChannelRequest {
     // As in EstimateSpliceRequest.
     bool use_max = 4;
 
-    // The fee rate. Zero: from target_conf.
+    // The fee rate in sat/vbyte. Zero: from sat_per_kw or target_conf.
     uint64 sat_per_vbyte = 5;
 
     // The confirmation target for the fee rate. Zero with no rate: 6.
@@ -1918,6 +1934,9 @@ message SpliceChannelRequest {
     never coinbase outputs. Empty: the wallet chooses.
     */
     repeated OutPoint outpoints = 9;
+
+    // As in EstimateSpliceRequest: the fee rate in sat/kw.
+    uint64 sat_per_kw = 10;
 }
 
 message SpliceUpdate {
