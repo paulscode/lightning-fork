@@ -217,6 +217,30 @@ func spliceLockDepth(numConfsRequired uint16, peer btcutil.Amount,
 	return max(depth, 6+uint32(extra))
 }
 
+// spliceAddressSource is the part of the wallet a splice's change address
+// comes from.
+type spliceAddressSource interface {
+	NewAddress(t lnwallet.AddressType, change bool,
+		account string) (btcutil.Address, error)
+}
+
+// spliceChangeScript returns the change scripts of the splices this node
+// starts: a new P2TR change address of the default account, as the wallet's
+// change is for channel opens and sends since lnd 0.15.
+func spliceChangeScript(wallet spliceAddressSource) func() ([]byte, error) {
+	return func() ([]byte, error) {
+		addr, err := wallet.NewAddress(
+			lnwallet.TaprootPubkey, true,
+			lnwallet.DefaultAccountName,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		return txscript.PayToAddrScript(addr)
+	}
+}
+
 // newSpliceMachine fills the node's part of a channel's splice machine's
 // configuration.
 func (s *server) newSpliceMachine(base splice.Config,
@@ -236,17 +260,7 @@ func (s *server) newSpliceMachine(base splice.Config,
 	cfg.Wallet = wallet.WalletController
 	cfg.CoinSource = wallet.WalletController
 	cfg.WithCoinSelectLock = wallet.WithCoinSelectLock
-	cfg.ChangeScript = func() ([]byte, error) {
-		addr, err := wallet.NewAddress(
-			lnwallet.WitnessPubKey, true,
-			lnwallet.DefaultAccountName,
-		)
-		if err != nil {
-			return nil, err
-		}
-
-		return txscript.PayToAddrScript(addr)
-	}
+	cfg.ChangeScript = spliceChangeScript(wallet)
 	cfg.CheckMempool = wallet.WalletController.CheckMempoolAcceptance
 	cfg.Reserve = func() (btcutil.Amount, error) {
 		n, err := wallet.CurrentNumAnchorChans()
