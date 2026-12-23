@@ -598,6 +598,15 @@ next splice to the usual one for the new size.
   the new one. A `max_htlc` you set to something else stays as you set it,
   and `lncli updatechanpolicy` can now set it up to the new limit (on the
   connection the limit rises at, only up to the earlier one).
+- So that nobody has to reconnect by hand for that, this node drops the
+  connection itself on such a connection, once no channel with the peer
+  has HTLCs or unsigned updates in flight and no splice or close is under
+  way (looked at 30 seconds after the reconnection, then every minute for
+  up to an hour), and the peer is reconnected: by this node for a
+  persistent peer, by the peer when it dialed in. At most twice for a
+  channel and limit until this node restarts, and never when the peer's
+  `channel_reestablish` named less than it had locked. The log says when
+  and why (`reconnecting so our HTLCs ... go up to the in-flight cap`).
 - A `max_htlc` held to the channel's capacity rather than to the peer's
   limit, as with a Core Lightning peer, whose limit is above the capacity,
   rises with the capacity after a splice-in, from the connection after the

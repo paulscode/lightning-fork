@@ -901,6 +901,12 @@ type LightningChannel struct {
 	// no splice record.
 	capsAtLoad fn.Option[appliedCaps]
 
+	// capPending is, after this connection's channel_reestablish
+	// exchange, a higher cap our new HTLCs may go up to from a later
+	// connection than they keep on this one (SendingCapPending). Zero
+	// for none.
+	capPending lnwire.MilliSatoshi
+
 	// spliceRestoreErr is set when the pending splices couldn't be
 	// restored. Updating the channel without them could leave a splice
 	// that confirms without a commitment we can publish, so every update

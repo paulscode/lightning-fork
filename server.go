@@ -300,6 +300,10 @@ type server struct {
 	// will be closed, thus the Brontide.Start will return an error.
 	persistentPeers        map[string]bool
 	persistentPeersBackoff map[string]time.Duration
+
+	// capReconnects counts, by channel, the connections dropped so a cap
+	// raised by a splice comes in (spliceCapReconnect).
+	capReconnects          map[wire.OutPoint]capReconnect
 	persistentPeerAddrs    map[string][]*lnwire.NetAddress
 	persistentConnReqs     map[string][]*connmgr.ConnReq
 	persistentRetryCancels map[string]chan struct{}
@@ -862,6 +866,7 @@ func newServer(ctx context.Context, cfg *Config, listenAddrs []net.Addr,
 
 		persistentPeers:         make(map[string]bool),
 		persistentPeersBackoff:  make(map[string]time.Duration),
+		capReconnects:           make(map[wire.OutPoint]capReconnect),
 		persistentConnReqs:      make(map[string][]*connmgr.ConnReq),
 		persistentPeerAddrs:     make(map[string][]*lnwire.NetAddress),
 		persistentRetryCancels:  make(map[string]chan struct{}),
@@ -4901,6 +4906,7 @@ func (s *server) peerConnected(conn net.Conn, connReq *connmgr.ConnReq,
 
 		FetchLastChanUpdate: s.fetchLastChanUpdate(),
 		SpliceCapRaised:     s.spliceCapRaised,
+		SpliceCapReconnect:  s.spliceCapReconnect,
 
 		FundingManager: s.fundingMgr,
 
@@ -6654,6 +6660,57 @@ func (s *server) sendingCap(ch *channeldb.OpenChannel) (lnwire.MilliSatoshi,
 	_, _, sendCap := l.LimitsInForce()
 
 	return sendCap, true
+}
+
+// maxCapReconnects is how many times a connection is dropped for one channel
+// and in-flight cap: a lock that completes at a channel_reestablish takes two
+// more exchanges for our HTLCs to go up to the splice's cap, a rise at the
+// connection one.
+const maxCapReconnects = 2
+
+// capReconnect is the in-flight cap a channel's connection was last dropped
+// for, and how many times.
+type capReconnect struct {
+	next  lnwire.MilliSatoshi
+	count int
+}
+
+// spliceCapReconnect is the peers' Config.SpliceCapReconnect: it lets a
+// connection be dropped so a channel's raised in-flight cap comes in at the
+// next channel_reestablish when it will be reconnected, by us (a persistent
+// peer) or by the peer (inbound), at most maxCapReconnects times for a channel
+// and cap until the node restarts.
+func (s *server) spliceCapReconnect(pub [33]byte, inbound bool,
+	chanPoint wire.OutPoint, next lnwire.MilliSatoshi) bool {
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.persistentPeers[string(pub[:])]; !ok && !inbound {
+		srvrLog.Infof("Channel %v: not reconnecting peer %x for its "+
+			"in-flight cap: not a persistent peer", chanPoint, pub)
+
+		return false
+	}
+
+	r := s.capReconnects[chanPoint]
+	if r.next != next {
+		r = capReconnect{next: next}
+	}
+	if r.count >= maxCapReconnects {
+		srvrLog.Infof("Channel %v: not reconnecting peer %x for its "+
+			"in-flight cap %v again", chanPoint, pub, next)
+
+		return false
+	}
+	r.count++
+	s.capReconnects[chanPoint] = r
+
+	srvrLog.Infof("Channel %v: reconnecting peer %x so our HTLCs go up "+
+		"to the in-flight cap %v a splice raised (%d of %d)", chanPoint,
+		pub, next, r.count, maxCapReconnects)
+
+	return true
 }
 
 // spliceCapRaised brings a channel's channel_update htlc_maximum_msat that is
