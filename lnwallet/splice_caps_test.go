@@ -525,3 +525,78 @@ func TestSpliceLimitsInForce(t *testing.T) {
 	_, _, sendCap = alice.LimitsInForce()
 	require.Equal(t, opening, sendCap)
 }
+
+// TestSpliceCapsSendingCapPending checks what a connection reports, after its
+// channel_reestablish exchange, of a higher cap a later connection lets our
+// HTLCs go up to: on the connection a rise comes in at, the cap before it and
+// the new one, and nothing from the next; at a lock completing at the
+// exchange, the splice's cap, again on the connection after it, which takes
+// the rise; nothing when the connection drops before the exchange, the peer
+// doesn't apply the caps, or its channel_reestablish named less than it
+// locked.
+func TestSpliceCapsSendingCapPending(t *testing.T) {
+	t.Parallel()
+
+	opening := capOf(10)
+	pending := func(lc *LightningChannel, now,
+		next lnwire.MilliSatoshi) {
+
+		t.Helper()
+		gotNow, gotNext, ok := lc.SendingCapPending()
+		require.True(t, ok)
+		require.Equal(t, now, gotNow)
+		require.Equal(t, next, gotNext)
+	}
+	none := func(lc *LightningChannel) {
+		t.Helper()
+		_, _, ok := lc.SendingCapPending()
+		require.False(t, ok)
+	}
+
+	// A rise at the connection: one reconnection brings it in.
+	alice, bob, _ := cappedSplice(t, capOf(500), capOf(400), true)
+	none(alice)
+	load(alice, bob, true, true)
+	none(alice)
+	reconnect(alice, bob, true, true)
+	pending(alice, opening, capOf(400))
+	pending(bob, opening, capOf(500))
+	reconnect(alice, bob, true, true)
+	none(alice)
+	none(bob)
+
+	// A lock completing at the exchange: two.
+	alice, bob, txid := cappedSplice(t, capOf(500), capOf(400), false)
+	load(alice, bob, true, true)
+	alice.ApplyReestablishCaps(fn.Some(txid), fn.Some(txid))
+	pending(alice, opening, capOf(400))
+	scid := lnwire.ShortChannelID{BlockHeight: 900_100, TxIndex: 4}
+	require.NoError(t, alice.LockPendingFunding(txid, scid))
+	require.NoError(t, bob.LockPendingFunding(txid, scid))
+	reconnect(alice, bob, true, true)
+	pending(alice, opening, capOf(400))
+	reconnect(alice, bob, true, true)
+	none(alice)
+
+	// A peer that doesn't apply the caps holds us to the opening's on
+	// every connection.
+	alice, bob, _ = cappedSplice(t, capOf(500), capOf(400), true)
+	reconnect(alice, bob, false, true)
+	none(alice)
+	reconnect(alice, bob, false, true)
+	none(alice)
+
+	// The peer naming less than it locked: its next channel_reestablish
+	// may do the same, so nothing is promised.
+	alice, bob, _ = cappedSplice(t, capOf(500), capOf(400), true)
+	load(alice, bob, true, true)
+	current := alice.channelState.CurrentFundingOutpoint().Hash
+	funding := alice.channelState.FundingOutpoint.Hash
+	alice.ApplyReestablishCaps(fn.Some(current), fn.Some(funding))
+	none(alice)
+
+	// Never spliced.
+	alice, bob, _ = cappedSplice(t, capOf(500), capOf(400), false)
+	reconnect(alice, bob, true, true)
+	none(alice)
+}

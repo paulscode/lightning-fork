@@ -117,6 +117,7 @@ func (lc *LightningChannel) ApplySpliceCaps(peerApplies bool) SpliceCaps {
 	defer lc.Unlock()
 
 	lc.spliceCapFloor = 0
+	lc.capPending = 0
 	lc.peerAppliesCaps = peerApplies
 
 	state := lc.channelState
@@ -272,6 +273,10 @@ func (lc *LightningChannel) recordCapsInForce(c appliedCaps) {
 // loads and completes the lock from it switches only at its next load, so the
 // next connection keeps the floor for that splice's cap. Nothing is recorded
 // when the peer named less than it locked.
+//
+// Last, it notes whether a later connection lets our new HTLCs go higher than
+// this one does (SendingCapPending), unless the peer named less than it
+// locked: its next channel_reestablish may do the same.
 func (lc *LightningChannel) ApplyReestablishCaps(ours,
 	theirs fn.Option[chainhash.Hash]) {
 
@@ -280,11 +285,20 @@ func (lc *LightningChannel) ApplyReestablishCaps(ours,
 
 	loaded := lc.capsAtLoad
 	lc.capsAtLoad = fn.None[appliedCaps]()
-	substituted := false
+	substituted, namedLess := false, false
+
+	// The peer's cap on our HTLCs from a splice whose lock completes at
+	// this exchange, which a later connection brings in.
+	var locking lnwire.MilliSatoshi
 	defer func() {
+		lc.capPending = 0
 		loaded.WhenSome(func(c appliedCaps) {
-			if !substituted {
-				lc.recordCapsInForce(c)
+			if substituted {
+				return
+			}
+			lc.recordCapsInForce(c)
+			if !namedLess {
+				lc.notePendingCap(max(c.theirs, locking))
 			}
 		})
 	}()
@@ -313,7 +327,10 @@ func (lc *LightningChannel) ApplyReestablishCaps(ours,
 			if p.txid() != txid {
 				continue
 			}
-			o, _, ok := capsFor(p.OutPoint)
+			o, t, ok := capsFor(p.OutPoint)
+			if ok && lc.peerAppliesCaps {
+				locking = t
+			}
 			loaded = fn.MapOption(func(c appliedCaps) appliedCaps {
 				if ok {
 					c.ours = max(c.ours, o)
@@ -376,6 +393,7 @@ func (lc *LightningChannel) ApplyReestablishCaps(ours,
 			namedOp = original
 		}
 	}
+	namedLess = true
 	_, t, ok := capsFor(namedOp)
 	if !ok {
 		return
@@ -392,6 +410,52 @@ func (lc *LightningChannel) ApplyReestablishCaps(ours,
 			"locked; our HTLCs keep the cap that gives, %v, on this "+
 			"connection", named, t)
 	}
+}
+
+// notePendingCap sets capPending to next, the cap our new HTLCs may go up to
+// from a later connection, if it is above the one they keep on this one.
+// Called with the channel's lock held, after the channel_reestablish exchange.
+func (lc *LightningChannel) notePendingCap(next lnwire.MilliSatoshi) {
+	if !lc.peerAppliesCaps {
+		return
+	}
+	if now := lc.sendCap(); next > now {
+		lc.capPending = next
+		lc.log.Infof("splice in-flight caps: our HTLCs keep %v on "+
+			"this connection; %v from a later one", now, next)
+	}
+}
+
+// SendingCapPending returns, after this connection's channel_reestablish
+// exchange, the cap our new HTLCs keep on this connection and the higher one
+// a later connection lets them go up to (bolts#20's sending cap, one exchange
+// behind a rise), with true when there is such a cap: the connection a rise
+// came in at, or one at which a splice's lock completed. A reconnection
+// brings it in. False when the peer named less than it had locked: its next
+// channel_reestablish may do the same.
+func (lc *LightningChannel) SendingCapPending() (lnwire.MilliSatoshi,
+	lnwire.MilliSatoshi, bool) {
+
+	lc.RLock()
+	defer lc.RUnlock()
+
+	if lc.capPending == 0 {
+		return 0, 0, false
+	}
+
+	return lc.sendCap(), lc.capPending, true
+}
+
+// sendCap is the most our HTLCs may have in flight on this connection: the
+// cap in the channel's config, or the sending floor below it. Called with the
+// channel's lock held.
+func (lc *LightningChannel) sendCap() lnwire.MilliSatoshi {
+	sendCap := lc.channelState.LocalChanCfg.MaxPendingAmount
+	if lc.spliceCapFloor != 0 && lc.spliceCapFloor < sendCap {
+		sendCap = lc.spliceCapFloor
+	}
+
+	return sendCap
 }
 
 // capFloorAllows checks the HTLCs we offer, an add of ours among them, against
@@ -432,10 +496,7 @@ func (lc *LightningChannel) LimitsInForce() (btcutil.Amount, btcutil.Amount,
 
 	local := lc.channelState.LocalChanCfg
 	remote := lc.channelState.RemoteChanCfg
-	sendCap := local.MaxPendingAmount
-	if lc.spliceCapFloor != 0 && lc.spliceCapFloor < sendCap {
-		sendCap = lc.spliceCapFloor
-	}
+	sendCap := lc.sendCap()
 
 	// Our own updates also keep the floor's reserves on this connection
 	// (a change at it, a lock completing at the exchange): what we can
