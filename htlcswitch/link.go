@@ -273,6 +273,13 @@ type ChannelLinkConfig struct {
 	// tells it about the splice's commitment_signed.
 	SpliceHandler SpliceHandler
 
+	// SendingCapPending is called after the channel_reestablish exchange
+	// when our new HTLCs keep a lower max_htlc_value_in_flight_msat on
+	// this connection (now) than a later connection lets them go up to
+	// (next): a splice raised it, and bolts#20's sending cap brings it in
+	// one exchange later. A reconnection does. May be nil.
+	SendingCapPending func(now, next lnwire.MilliSatoshi)
+
 	// NotifyChannelUpdate allows the link to tell the ChannelNotifier when
 	// a channel's state has been updated.
 	NotifyChannelUpdate func(*channeldb.OpenChannel)
@@ -1296,6 +1303,11 @@ func (l *channelLink) syncChanStates(ctx context.Context) error {
 				},
 			)
 			l.cfg.SpliceHandler.HandleReestablish(remoteChanSyncMsg)
+
+			now, next, ok := l.channel.SendingCapPending()
+			if ok && l.cfg.SendingCapPending != nil {
+				l.cfg.SendingCapPending(now, next)
+			}
 		}
 
 	case <-l.cg.Done():

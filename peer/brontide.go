@@ -436,6 +436,16 @@ type Config struct {
 	SpliceCapRaised func(chanPoint wire.OutPoint,
 		from []lnwire.MilliSatoshi, to lnwire.MilliSatoshi, done func())
 
+	// SpliceCapReconnect is asked before this node drops the connection
+	// so that our HTLCs on a channel go up to the in-flight cap next
+	// that a splice raised, which bolts#20 brings in one
+	// channel_reestablish after the rise: true lets it, and counts it
+	// against the reconnections allowed for that channel and cap. inbound
+	// says the peer dialed us, and will dial again. Nil: the node never
+	// drops a connection for it.
+	SpliceCapReconnect func(pub [33]byte, inbound bool,
+		chanPoint wire.OutPoint, next lnwire.MilliSatoshi) bool
+
 	// FetchLastChanUpdate fetches our latest channel update for a target
 	// channel.
 	FetchLastChanUpdate func(lnwire.ShortChannelID) (*lnwire.ChannelUpdate1,
@@ -700,6 +710,10 @@ type Brontide struct {
 	// spliceMachines are the splice machines of the peer's channels.
 	spliceMtx      sync.Mutex
 	spliceMachines map[lnwire.ChannelID]*splice.Machine
+
+	// capReconnect is set once this connection waits to be dropped so a
+	// raised in-flight cap comes in (sendingCapPending).
+	capReconnect atomic.Bool
 
 	// numActiveChans shadows the count of non-pending entries in
 	// activeChannels as an atomic integer. It exists so that hot-path
@@ -1775,6 +1789,11 @@ func (p *Brontide) addLink(chanPoint *wire.OutPoint,
 				err)
 		}
 		linkCfg.SpliceHandler = m
+		linkCfg.SendingCapPending = func(now,
+			next lnwire.MilliSatoshi) {
+
+			p.sendingCapPending(*chanPoint, now, next)
+		}
 	}
 
 	// With the channel link created, we'll now notify the htlc switch so
