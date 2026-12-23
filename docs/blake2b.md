@@ -542,14 +542,18 @@ From the command line:
 
 ```sh
 lncli splice estimate in --chan_point=<txid:index> --amt=<sats>
-lncli splice in  --chan_point=<txid:index> --amt=<sats> [--sat_per_vbyte=N] [--utxo=<txid:index> ...]
+lncli splice in  --chan_point=<txid:index> --amt=<sats> [--sat_per_vbyte=N | --sat_per_kw=K] [--utxo=<txid:index> ...]
 lncli splice out --chan_point=<txid:index> --amt=<sats> [--addr=<address>]
 ```
 
 `--max` takes what the wallet can spend, or what the channel lets go,
-after the fee. `--utxo` (repeatable; `outpoints` in the RPC) limits the
-coins a splice in may spend to those: the amount comes from them, or with
-`--max` all of them go in. The coins left out count towards what the
+after the fee. `--sat_per_kw` (`sat_per_kw` in the RPC) gives a fee rate
+between whole sat/vbyte: 1.1 sat/vbyte is 275 sat/kw. The estimate shows
+the rate and the lowest one accepted in sat/kw too (`sat_per_kw`,
+`min_sat_per_kw`), and `pending_splice` its rate (`sat_per_kw`).
+`--utxo` (repeatable; `outpoints` in the RPC) limits the coins a splice in
+may spend to those: the amount comes from them, or with `--max` all of them
+go in. The coins left out count towards what the
 wallet keeps for fee-bumping its anchor channels' closes, so the chosen ones
 needn't keep it back themselves. Without `--addr` funds moved out go to a new address of
 the wallet; a channel opened with a close address only moves funds there.
