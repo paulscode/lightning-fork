@@ -700,6 +700,13 @@ func (d *DefaultWalletImpl) BuildWalletConfig(ctx context.Context,
 			"strategy %v", d.cfg.CoinSelectionStrategy)
 	}
 
+	// The change of the wallet's own transactions, if configured.
+	ownAddrType, err := parseChangeAddressType(d.cfg.ChangeAddressType)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	walletConfig.ChangeKeyScope = changeKeyScope(ownAddrType)
+
 	earlyExit = false
 	return partialChainControl, walletConfig, cleanUp, nil
 }
@@ -803,6 +810,9 @@ func (d *DefaultWalletImpl) BuildChainControl(
 		AuxLeafStore:          partialChainControl.Cfg.AuxLeafStore,
 		AuxSigner:             partialChainControl.Cfg.AuxSigner,
 	}
+	lnWalletConfig.OwnAddressType, _ = parseChangeAddressType(
+		d.cfg.ChangeAddressType,
+	)
 	lnWalletConfig.IndependentSecretsSender =
 		d.cfg.Dev.GetIndependentSecretsSender()
 
@@ -924,6 +934,9 @@ func (d *RPCSignerWalletImpl) BuildChainControl(
 		ChainHash:             d.cfg.ActiveNetParams.ChainHash,
 		CoinSelectionStrategy: walletConfig.CoinSelectionStrategy,
 	}
+	lnWalletConfig.OwnAddressType, _ = parseChangeAddressType(
+		d.cfg.ChangeAddressType,
+	)
 	lnWalletConfig.IndependentSecretsSender =
 		d.cfg.Dev.GetIndependentSecretsSender()
 

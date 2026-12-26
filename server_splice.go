@@ -217,6 +217,48 @@ func spliceLockDepth(numConfsRequired uint16, peer btcutil.Amount,
 	return max(depth, 6+uint32(extra))
 }
 
+// spliceAddressSource is the part of the wallet a splice's change address
+// comes from.
+type spliceAddressSource interface {
+	NewAddress(t lnwallet.AddressType, change bool,
+		account string) (btcutil.Address, error)
+}
+
+// spliceChangeAddrType is the wallet address type of a splice's change: the
+// one the request asks for, else def, the node's (P2WKH unless
+// change-address-type says otherwise).
+func spliceChangeAddrType(kind splice.ChangeType,
+	def lnwallet.AddressType) lnwallet.AddressType {
+
+	switch kind {
+	case splice.ChangeP2TR:
+		return lnwallet.TaprootPubkey
+	case splice.ChangeP2WKH:
+		return lnwallet.WitnessPubKey
+	default:
+		return def
+	}
+}
+
+// spliceChangeScript returns the change scripts of the splices this node
+// starts: a new change address of the default account, of the type the
+// splice asks for, or def.
+func spliceChangeScript(wallet spliceAddressSource,
+	def lnwallet.AddressType) func(splice.ChangeType) ([]byte, error) {
+
+	return func(kind splice.ChangeType) ([]byte, error) {
+		addr, err := wallet.NewAddress(
+			spliceChangeAddrType(kind, def), true,
+			lnwallet.DefaultAccountName,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		return txscript.PayToAddrScript(addr)
+	}
+}
+
 // newSpliceMachine fills the node's part of a channel's splice machine's
 // configuration.
 func (s *server) newSpliceMachine(base splice.Config,
@@ -236,17 +278,9 @@ func (s *server) newSpliceMachine(base splice.Config,
 	cfg.Wallet = wallet.WalletController
 	cfg.CoinSource = wallet.WalletController
 	cfg.WithCoinSelectLock = wallet.WithCoinSelectLock
-	cfg.ChangeScript = func() ([]byte, error) {
-		addr, err := wallet.NewAddress(
-			lnwallet.WitnessPubKey, true,
-			lnwallet.DefaultAccountName,
-		)
-		if err != nil {
-			return nil, err
-		}
-
-		return txscript.PayToAddrScript(addr)
-	}
+	cfg.ChangeScript = spliceChangeScript(
+		wallet, wallet.OwnAddrType(lnwallet.WitnessPubKey),
+	)
 	cfg.CheckMempool = wallet.WalletController.CheckMempoolAcceptance
 	cfg.Reserve = func() (btcutil.Amount, error) {
 		n, err := wallet.CurrentNumAnchorChans()

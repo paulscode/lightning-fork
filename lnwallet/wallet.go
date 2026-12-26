@@ -492,6 +492,33 @@ func NewLightningWallet(Cfg Config) (*LightningWallet, error) {
 	}, nil
 }
 
+// OwnAddrType returns the address type for a new address the node makes for
+// itself (change, a sweep, a splice): def, lnd's own choice for it, unless
+// the configuration sets one for all of them.
+func (l *LightningWallet) OwnAddrType(def AddressType) AddressType {
+	if l == nil {
+		return def
+	}
+
+	return l.Cfg.OwnAddressType.UnwrapOr(def)
+}
+
+// CloseAddrType returns the address type of a cooperative close's delivery
+// address: P2TR when both sides allow any segwit version (taprootOK), P2WKH
+// otherwise, or the configured type, as long as the peer can take it.
+func (l *LightningWallet) CloseAddrType(taprootOK bool) AddressType {
+	def := WitnessPubKey
+	if taprootOK {
+		def = TaprootPubkey
+	}
+	addrType := l.OwnAddrType(def)
+	if addrType == TaprootPubkey && !taprootOK {
+		return WitnessPubKey
+	}
+
+	return addrType
+}
+
 // Startup establishes a connection to the RPC source, and spins up all
 // goroutines required to handle incoming messages.
 func (l *LightningWallet) Startup() error {
@@ -1041,7 +1068,8 @@ func (l *LightningWallet) handleFundingReserveRequest(req *InitFundingReserveMsg
 			FeeRate:      req.FundingFeePerKw,
 			ChangeAddr: func() (btcutil.Address, error) {
 				return l.NewAddress(
-					TaprootPubkey, true, DefaultAccountName,
+					l.OwnAddrType(TaprootPubkey), true,
+					DefaultAccountName,
 				)
 			},
 			Musig2: req.CommitType.IsTaproot(),

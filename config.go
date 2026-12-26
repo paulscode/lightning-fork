@@ -22,6 +22,7 @@ import (
 
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/chaincfg"
+	"github.com/btcsuite/btcwallet/waddrmgr"
 	flags "github.com/jessevdk/go-flags"
 	"github.com/lightninglabs/neutrino"
 	"github.com/lightningnetwork/lnd/autopilot"
@@ -31,6 +32,7 @@ import (
 	"github.com/lightningnetwork/lnd/chanbackup"
 	"github.com/lightningnetwork/lnd/channeldb"
 	"github.com/lightningnetwork/lnd/discovery"
+	"github.com/lightningnetwork/lnd/fn/v2"
 	"github.com/lightningnetwork/lnd/funding"
 	"github.com/lightningnetwork/lnd/htlcswitch"
 	"github.com/lightningnetwork/lnd/htlcswitch/hodl"
@@ -478,6 +480,8 @@ type Config struct {
 	ResetWalletTransactions bool `long:"reset-wallet-transactions" description:"Removes all transaction history from the on-chain wallet on startup, forcing a full chain rescan starting at the wallet's birthday. Implements the same functionality as btcwallet's dropwtxmgr command. Should be set to false after successful execution to avoid rescanning on every restart of lnd."`
 
 	CoinSelectionStrategy string `long:"coin-selection-strategy" description:"The strategy to use for selecting coins for wallet transactions." choice:"largest" choice:"random"`
+
+	ChangeAddressType string `long:"change-address-type" description:"The address type of every new address the node makes for itself: the change of its transactions, sweeps, cooperative closes (p2tr only with peers that allow it), splices. Empty keeps lnd's own choice for each (p2tr for change and sweeps)." choice:"" choice:"p2wkh" choice:"p2tr"`
 
 	PaymentsExpirationGracePeriod time.Duration `long:"payments-expiration-grace-period" description:"A period to wait before force closing channels with outgoing htlcs that have timed-out and are a result of this node initiated payments."`
 	TrickleDelay                  int           `long:"trickledelay" description:"Time in milliseconds between each release of announcements to the network"`
@@ -2061,8 +2065,48 @@ func ValidateConfig(cfg Config, interceptor signal.Interceptor, fileParser,
 		return nil, mkErr("%v", err)
 	}
 
+	if _, err := parseChangeAddressType(cfg.ChangeAddressType); err != nil {
+		return nil, mkErr("%v", err)
+	}
+
 	// All good, return the sanitized result.
 	return &cfg, nil
+}
+
+// parseChangeAddressType reads change-address-type: none for "" (lnd's own
+// choice for each address), P2WKH or P2TR.
+func parseChangeAddressType(value string) (fn.Option[lnwallet.AddressType],
+	error) {
+
+	switch value {
+	case "":
+		return fn.None[lnwallet.AddressType](), nil
+
+	case "p2wkh":
+		return fn.Some(lnwallet.WitnessPubKey), nil
+
+	case "p2tr":
+		return fn.Some(lnwallet.TaprootPubkey), nil
+
+	default:
+		return fn.None[lnwallet.AddressType](), fmt.Errorf("unknown "+
+			"change-address-type %q: p2wkh, p2tr or empty", value)
+	}
+}
+
+// changeKeyScope is the wallet key scope of an address type's change: nil
+// leaves btcwallet's default.
+func changeKeyScope(
+	addrType fn.Option[lnwallet.AddressType]) *waddrmgr.KeyScope {
+
+	switch {
+	case addrType.IsNone():
+		return nil
+	case addrType.UnsafeFromSome() == lnwallet.TaprootPubkey:
+		return &waddrmgr.KeyScopeBIP0086
+	default:
+		return &waddrmgr.KeyScopeBIP0084
+	}
 }
 
 // graphDatabaseDir returns the default directory where the local bolt graph db

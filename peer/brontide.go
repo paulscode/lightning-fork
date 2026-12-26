@@ -3777,11 +3777,9 @@ func (p *Brontide) ChannelSnapshots() []*channeldb.ChannelSnapshot {
 // the case of a cooperative channel close negotiation.
 func (p *Brontide) genDeliveryScript() ([]byte, error) {
 	// We'll send a normal p2wkh address unless we've negotiated the
-	// shutdown-any-segwit feature.
-	addrType := lnwallet.WitnessPubKey
-	if p.taprootShutdownAllowed() {
-		addrType = lnwallet.TaprootPubkey
-	}
+	// shutdown-any-segwit feature, or the configured type if the peer
+	// can take it.
+	addrType := p.cfg.Wallet.CloseAddrType(p.taprootShutdownAllowed())
 
 	deliveryAddr, err := p.cfg.Wallet.NewAddress(
 		addrType, false, lnwallet.DefaultAccountName,

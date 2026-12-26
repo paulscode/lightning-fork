@@ -572,9 +572,12 @@ func Main(cfg *Config, lisCfg ListenerCfg, implCfg *ImplementationCfg,
 			EpochRegistrar: activeChainControl.ChainNotifier,
 			Net:            cfg.net,
 			NewAddress: func() (btcutil.Address, error) {
-				return activeChainControl.Wallet.NewAddress(
-					lnwallet.TaprootPubkey, false,
-					lnwallet.DefaultAccountName,
+				wallet := activeChainControl.Wallet
+
+				return wallet.NewAddress(
+					wallet.OwnAddrType(
+						lnwallet.TaprootPubkey,
+					), false, lnwallet.DefaultAccountName,
 				)
 			},
 			NodeKeyECDH: keychain.NewPubKeyECDH(

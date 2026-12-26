@@ -1561,9 +1561,10 @@ func (r *rpcServer) SendCoins(ctx context.Context,
 			// where we'll send this reserved value back to. This
 			// ensures this is an address the wallet knows about,
 			// allowing us to pass the reserved value check.
-			changeAddr, err := r.server.cc.Wallet.NewAddress(
-				lnwallet.TaprootPubkey, true,
-				lnwallet.DefaultAccountName,
+			wallet := r.server.cc.Wallet
+			changeAddr, err := wallet.NewAddress(
+				wallet.OwnAddrType(lnwallet.TaprootPubkey),
+				true, lnwallet.DefaultAccountName,
 			)
 			if err != nil {
 				return nil, err

@@ -381,7 +381,7 @@ func TestOurPart(t *testing.T) {
 
 	// No change in the splice: a fresh change address of the wallet's.
 	fresh := p2wpkh(0x55)
-	m.cfg.ChangeScript = func() ([]byte, error) { return fresh, nil }
+	m.cfg.ChangeScript = func(ChangeType) ([]byte, error) { return fresh, nil }
 	a = addTx(0)
 	a.res.Inputs[1].Value = 1_500_000
 	in.Value = 1_500_000

@@ -7,6 +7,7 @@ import (
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/btcsuite/btcwallet/chain"
+	"github.com/btcsuite/btcwallet/waddrmgr"
 	"github.com/btcsuite/btcwallet/wallet"
 )
 
@@ -71,6 +72,11 @@ type Config struct {
 	// CoinSelectionStrategy is the strategy that is used for selecting
 	// coins when funding a transaction.
 	CoinSelectionStrategy wallet.CoinSelectionStrategy
+
+	// ChangeKeyScope, if set, is the key scope of the change of the
+	// transactions the wallet builds for SendOutputs and CreateSimpleTx;
+	// nil leaves btcwallet's default (BIP0086, P2TR).
+	ChangeKeyScope *waddrmgr.KeyScope
 
 	// WatchOnly indicates that the wallet was initialized with public key
 	// material only and does not contain any private keys.

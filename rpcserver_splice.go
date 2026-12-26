@@ -13,6 +13,7 @@ import (
 	"github.com/btcsuite/btcd/wire"
 	"github.com/lightningnetwork/lnd/channeldb"
 	"github.com/lightningnetwork/lnd/channelnotifier"
+	"github.com/lightningnetwork/lnd/input"
 	"github.com/lightningnetwork/lnd/lnrpc"
 	"github.com/lightningnetwork/lnd/lnwallet"
 	"github.com/lightningnetwork/lnd/lnwallet/chainfee"
@@ -159,7 +160,7 @@ func (r *rpcServer) spliceDestination(addr string) ([]byte, bool, error) {
 	wallet := r.server.cc.Wallet
 	if addr == "" {
 		a, err := wallet.NewAddress(
-			lnwallet.TaprootPubkey, false,
+			wallet.OwnAddrType(lnwallet.TaprootPubkey), false,
 			lnwallet.DefaultAccountName,
 		)
 		if err != nil {
@@ -266,18 +267,22 @@ func spliceOutpoints(direction lnrpc.SpliceDirection,
 func (r *rpcServer) spliceRequest(ch *channeldb.OpenChannel,
 	direction lnrpc.SpliceDirection, amount int64, useMax bool,
 	satPerVByte uint64, targetConf int32, addr string,
-	force bool, outpoints []*lnrpc.OutPoint) (splice.Request, bool,
-	error) {
+	force bool, outpoints []*lnrpc.OutPoint,
+	changeType lnrpc.SpliceChangeType) (splice.Request, bool, error) {
 
 	req := splice.Request{
 		Amount: btcutil.Amount(amount), UseMax: useMax,
 		ForceLowFee: force,
 	}
+	var err error
+	req.Change, err = spliceChangeType(changeType)
+	if err != nil {
+		return req, false, err
+	}
 	if err := checkSpliceRanges(amount, satPerVByte); err != nil {
 		return req, false, err
 	}
 
-	var err error
 	req.Outpoints, err = spliceOutpoints(direction, outpoints)
 	if err != nil {
 		return req, false, err
@@ -351,6 +356,11 @@ func (r *rpcServer) EstimateSplice(_ context.Context,
 	if err != nil {
 		return nil, err
 	}
+	req.Change, err = spliceChangeType(in.ChangeType)
+	if err != nil {
+		return nil, err
+	}
+	changeDef := r.server.cc.Wallet.OwnAddrType(lnwallet.WitnessPubKey)
 	ours := false
 	switch in.Direction {
 	case lnrpc.SpliceDirection_SPLICE_IN:
@@ -365,9 +375,11 @@ func (r *rpcServer) EstimateSplice(_ context.Context,
 			req.Destination, ours = close, closeOurs
 
 		case in.Addr == "":
-			req.Destination = make([]byte, 34)
-			req.Destination[0], req.Destination[1] = 0x51, 0x20
-			ours = true
+			req.Destination, ours = ownPlaceholder(
+				r.server.cc.Wallet.OwnAddrType(
+					lnwallet.TaprootPubkey,
+				),
+			), true
 
 		default:
 			req.Destination, ours, err = r.spliceDestination(
@@ -435,7 +447,7 @@ func (r *rpcServer) EstimateSplice(_ context.Context,
 		LocalBalance: ch.LocalCommitment.LocalBalance.ToSatoshis(),
 		Available:    available,
 		Coins:        coins,
-		ChangeScript: make([]byte, 22),
+		ChangeScript: changePlaceholder(req.Change, changeDef),
 		DustLimit: func(script []byte) btcutil.Amount {
 			return lnwallet.DustLimitForSize(len(script))
 		},
@@ -466,7 +478,68 @@ func (r *rpcServer) EstimateSplice(_ context.Context,
 		),
 		DestinationIsOurs: ours,
 		RefusalCode:       est.RefusalCode,
+		ChangeType:        changeTypeName(req.Change, changeDef),
 	}, nil
+}
+
+// spliceChangeType reads the change type a splice request asks for.
+func spliceChangeType(t lnrpc.SpliceChangeType) (splice.ChangeType, error) {
+	switch t {
+	case lnrpc.SpliceChangeType_SPLICE_CHANGE_DEFAULT:
+		return splice.ChangeDefault, nil
+
+	case lnrpc.SpliceChangeType_SPLICE_CHANGE_P2WKH:
+		return splice.ChangeP2WKH, nil
+
+	case lnrpc.SpliceChangeType_SPLICE_CHANGE_P2TR:
+		return splice.ChangeP2TR, nil
+
+	default:
+		return splice.ChangeDefault, status.Errorf(
+			codes.InvalidArgument, "unknown change type %v", t,
+		)
+	}
+}
+
+// changeTypeName is the change a splice of that type makes (def: the
+// node's), as EstimateSpliceResponse.change_type reports it.
+func changeTypeName(t splice.ChangeType, def lnwallet.AddressType) string {
+	if spliceChangeAddrType(t, def) == lnwallet.TaprootPubkey {
+		return "p2tr"
+	}
+
+	return "p2wkh"
+}
+
+// changePlaceholder stands in an estimate for a change output of the
+// type the splice makes (def: the node's): only its size and type count,
+// for the weight and the dust limit.
+func changePlaceholder(t splice.ChangeType,
+	def lnwallet.AddressType) []byte {
+
+	return ownPlaceholder(spliceChangeAddrType(t, def))
+}
+
+// ownPlaceholder stands in an estimate for an output to a new address of
+// the wallet of the given type: P2TR, or P2WKH for anything else.
+func ownPlaceholder(addrType lnwallet.AddressType) []byte {
+	if addrType == lnwallet.TaprootPubkey {
+		return p2trPlaceholder()
+	}
+	script := make([]byte, input.P2WPKHSize)
+	script[0], script[1] = txscript.OP_0, txscript.OP_DATA_20
+
+	return script
+}
+
+// p2trPlaceholder stands in an estimate for a P2TR output of the wallet: a
+// P2TR change output (spliceChangeScript's) or a new address funds move out
+// to. Only its size and type count, for the weight and the dust limit.
+func p2trPlaceholder() []byte {
+	script := make([]byte, input.P2TRSize)
+	script[0], script[1] = txscript.OP_1, txscript.OP_DATA_32
+
+	return script
 }
 
 // SpliceChannel starts a splice of the channel and streams its progress.
@@ -487,6 +560,7 @@ func (r *rpcServer) SpliceChannel(in *lnrpc.SpliceChannelRequest,
 	req, _, err := r.spliceRequest(
 		ch, in.Direction, in.AmountSat, in.UseMax, in.SatPerVbyte,
 		in.TargetConf, in.Addr, in.ForceLowFee, in.Outpoints,
+		in.ChangeType,
 	)
 	if err != nil {
 		return err

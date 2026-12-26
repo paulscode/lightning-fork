@@ -1056,6 +1056,16 @@ func (b *BtcWallet) SendOutputs(inputs fn.Set[wire.OutPoint],
 		return nil, lnwallet.ErrInvalidMinconf
 	}
 
+	// A change key scope of our own: btcwallet's SendOutputs takes none,
+	// so build the transaction here as it would and publish it. A
+	// watch-only wallet leaves the signing to the remote signer through
+	// btcwallet's own path.
+	if b.cfg.ChangeKeyScope != nil && !b.cfg.WatchOnly {
+		return b.sendOutputsWithChangeScope(
+			inputs, outputs, feeSatPerKB, minConfs, label, strategy,
+		)
+	}
+
 	// Use selected UTXOs if specified, otherwise default selection.
 	if len(inputs) != 0 {
 		return b.wallet.SendOutputsWithInput(
@@ -1068,6 +1078,37 @@ func (b *BtcWallet) SendOutputs(inputs fn.Set[wire.OutPoint],
 		outputs, nil, defaultAccount, minConfs, feeSatPerKB,
 		strategy, label,
 	)
+}
+
+// sendOutputsWithChangeScope does what btcwallet's SendOutputs does, with
+// the change in the configured key scope: checks the outputs, builds and
+// signs the transaction (recording the change address) and publishes it.
+func (b *BtcWallet) sendOutputsWithChangeScope(inputs fn.Set[wire.OutPoint],
+	outputs []*wire.TxOut, feeSatPerKB btcutil.Amount, minConfs int32,
+	label string, strategy base.CoinSelectionStrategy) (*wire.MsgTx,
+	error) {
+
+	for _, output := range outputs {
+		err := txrules.CheckOutput(output, txrules.DefaultRelayFeePerKb)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	created, err := b.wallet.CreateSimpleTx(
+		nil, defaultAccount, outputs, minConfs, feeSatPerKB, strategy,
+		false, base.WithCustomSelectUtxos(inputs.ToSlice()),
+		base.WithCustomChangeScope(b.cfg.ChangeKeyScope),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := b.wallet.PublishTransaction(created.Tx, label); err != nil {
+		return nil, err
+	}
+
+	return created.Tx, nil
 }
 
 // CreateSimpleTx creates a Bitcoin transaction paying to the specified
@@ -1116,12 +1157,20 @@ func (b *BtcWallet) CreateSimpleTx(inputs fn.Set[wire.OutPoint],
 		}
 	}
 
-	// Add the optional inputs to the transaction.
-	optFunc := base.WithCustomSelectUtxos(inputs.ToSlice())
+	// Add the optional inputs to the transaction, and the change key
+	// scope if one is configured.
+	opts := []base.TxCreateOption{
+		base.WithCustomSelectUtxos(inputs.ToSlice()),
+	}
+	if b.cfg.ChangeKeyScope != nil {
+		opts = append(opts, base.WithCustomChangeScope(
+			b.cfg.ChangeKeyScope,
+		))
+	}
 
 	return b.wallet.CreateSimpleTx(
 		nil, defaultAccount, outputs, minConfs, feeSatPerKB,
-		strategy, dryRun, []base.TxCreateOption{optFunc}...,
+		strategy, dryRun, opts...,
 	)
 }
 
