@@ -273,6 +273,7 @@ supported: the import reads 80-byte headers only.
 | `bitcoin.blake2b-activation-height=N` | Required on regtest and simnet; must match the node's `-testactivationheight=blake2b@N`. On testnet4 it overrides the node-reported height, and the gossip floor, which is otherwise 150,308 as the spec fixes it. Refused on mainnet. |
 | `bitcoin.chain-hash-override=<hex>` | Regtest only: advertise this chain hash instead of the built-in one, for interoperability testing. |
 | `require-peer-networks` | Off by default; see above. Disconnects peers that send no networks list. `allow-peers-without-networks` is accepted and ignored, so configurations written before this still start. |
+| `change-address-type=p2wkh\|p2tr` | Empty by default: lnd's own choice for each address it makes for itself (P2TR for the change of sends and channel opens and for sweeps, P2WKH for a splice's change, P2TR or P2WKH for a cooperative close depending on the peer). Set, every such address is of that type: the change of `SendCoins`/`SendMany`, channel opens, splices and `sendall`'s reserve, the sweeps of closed channels and anchors (and so `BumpFee`'s), cooperative close addresses (P2TR only with peers that allow any segwit version; P2WKH otherwise), the upfront shutdown address and the watchtower's reward address. `FundPsbt` keeps its `change_type` (P2WKH unless asked), and a splice request's `change_type` overrides it. |
 
 Everything else is `lnd` as documented upstream. Data directories, macaroon
 paths, `lncli` and the RPC surface are unchanged; `lncli getinfo` reports
@@ -552,11 +553,12 @@ coins a splice in may spend to those: the amount comes from them, or with
 `--max` all of them go in. The coins left out count towards what the
 wallet keeps for fee-bumping its anchor channels' closes, so the chosen ones
 needn't keep it back themselves. Change from a splice in goes to a new P2WKH
-change address of the wallet, or a P2TR one with `--change_type=p2tr`
-(`change_type` in the RPC); the estimate weighs a change output of that type
-and says which in `change_type`. Without `--addr` funds moved out go to a new
-address of the wallet; a channel opened with a close address only moves funds
-there.
+change address of the wallet (or of the type `change-address-type` sets), or a
+P2TR one with `--change_type=p2tr` (`change_type` in the RPC); the estimate
+weighs a change output of that type and says which in `change_type`. Without
+`--addr` funds moved out go to a new address of the wallet (P2TR, or
+`change-address-type`'s); a channel opened with a close address only moves
+funds there.
 The amount moved out is what arrives; the fee comes from this node's side
 of the channel. `lncli listchannels` shows a splice in progress as
 `pending_splice` (its state, confirmations and lock depth, the relay

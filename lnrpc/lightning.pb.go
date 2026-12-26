@@ -368,7 +368,7 @@ func (SpliceDirection) EnumDescriptor() ([]byte, []int) {
 type SpliceChangeType int32
 
 const (
-	// The node's choice: P2WKH.
+	// The node's choice: P2WKH, or its change-address-type.
 	SpliceChangeType_SPLICE_CHANGE_DEFAULT SpliceChangeType = 0
 	// A P2WKH change address.
 	SpliceChangeType_SPLICE_CHANGE_P2WKH SpliceChangeType = 1

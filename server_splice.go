@@ -224,25 +224,31 @@ type spliceAddressSource interface {
 		account string) (btcutil.Address, error)
 }
 
-// spliceChangeAddrType is the wallet address type of a splice's change: P2TR
-// only when the request asks for it, P2WKH otherwise.
-func spliceChangeAddrType(kind splice.ChangeType) lnwallet.AddressType {
-	if kind == splice.ChangeP2TR {
-		return lnwallet.TaprootPubkey
-	}
+// spliceChangeAddrType is the wallet address type of a splice's change: the
+// one the request asks for, else def, the node's (P2WKH unless
+// change-address-type says otherwise).
+func spliceChangeAddrType(kind splice.ChangeType,
+	def lnwallet.AddressType) lnwallet.AddressType {
 
-	return lnwallet.WitnessPubKey
+	switch kind {
+	case splice.ChangeP2TR:
+		return lnwallet.TaprootPubkey
+	case splice.ChangeP2WKH:
+		return lnwallet.WitnessPubKey
+	default:
+		return def
+	}
 }
 
 // spliceChangeScript returns the change scripts of the splices this node
-// starts: a new change address of the default account, P2WKH unless the
-// splice asks for P2TR.
-func spliceChangeScript(
-	wallet spliceAddressSource) func(splice.ChangeType) ([]byte, error) {
+// starts: a new change address of the default account, of the type the
+// splice asks for, or def.
+func spliceChangeScript(wallet spliceAddressSource,
+	def lnwallet.AddressType) func(splice.ChangeType) ([]byte, error) {
 
 	return func(kind splice.ChangeType) ([]byte, error) {
 		addr, err := wallet.NewAddress(
-			spliceChangeAddrType(kind), true,
+			spliceChangeAddrType(kind, def), true,
 			lnwallet.DefaultAccountName,
 		)
 		if err != nil {
@@ -272,7 +278,9 @@ func (s *server) newSpliceMachine(base splice.Config,
 	cfg.Wallet = wallet.WalletController
 	cfg.CoinSource = wallet.WalletController
 	cfg.WithCoinSelectLock = wallet.WithCoinSelectLock
-	cfg.ChangeScript = spliceChangeScript(wallet)
+	cfg.ChangeScript = spliceChangeScript(
+		wallet, wallet.OwnAddrType(lnwallet.WitnessPubKey),
+	)
 	cfg.CheckMempool = wallet.WalletController.CheckMempoolAcceptance
 	cfg.Reserve = func() (btcutil.Amount, error) {
 		n, err := wallet.CurrentNumAnchorChans()

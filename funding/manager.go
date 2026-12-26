@@ -5868,10 +5868,7 @@ func (f *Manager) deleteChannelOpeningState(chanPoint *wire.OutPoint) error {
 func (f *Manager) selectShutdownScript(taprootOK bool,
 ) (lnwire.DeliveryAddress, error) {
 
-	addrType := lnwallet.WitnessPubKey
-	if taprootOK {
-		addrType = lnwallet.TaprootPubkey
-	}
+	addrType := f.cfg.Wallet.CloseAddrType(taprootOK)
 
 	addr, err := f.cfg.Wallet.NewAddress(
 		addrType, false, lnwallet.DefaultAccountName,

@@ -1790,7 +1790,7 @@ enum SpliceDirection {
 
 // The address type of a splice in's change.
 enum SpliceChangeType {
-    // The node's choice: P2WKH.
+    // The node's choice: P2WKH, or its change-address-type.
     SPLICE_CHANGE_DEFAULT = 0;
 
     // A P2WKH change address.

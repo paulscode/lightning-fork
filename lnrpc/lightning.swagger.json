@@ -8156,7 +8156,7 @@
         "SPLICE_CHANGE_P2TR"
       ],
       "default": "SPLICE_CHANGE_DEFAULT",
-      "description": " - SPLICE_CHANGE_DEFAULT: The node's choice: P2WKH.\n - SPLICE_CHANGE_P2WKH: A P2WKH change address.\n - SPLICE_CHANGE_P2TR: A P2TR change address.",
+      "description": " - SPLICE_CHANGE_DEFAULT: The node's choice: P2WKH, or its change-address-type.\n - SPLICE_CHANGE_P2WKH: A P2WKH change address.\n - SPLICE_CHANGE_P2TR: A P2TR change address.",
       "title": "The address type of a splice in's change."
     },
     "lnrpcSpliceDirection": {

@@ -11,6 +11,7 @@ import (
 	"github.com/lightningnetwork/lnd/lnrpc"
 	"github.com/lightningnetwork/lnd/lnwallet"
 	"github.com/lightningnetwork/lnd/lnwallet/interactivetx"
+	"github.com/lightningnetwork/lnd/lnwallet/splice"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -64,7 +65,7 @@ func TestSpliceChangeType(t *testing.T) {
 		require.NoError(t, err)
 
 		src := &changeAddresses{}
-		script, err := spliceChangeScript(src)(kind)
+		script, err := spliceChangeScript(src, lnwallet.WitnessPubKey)(kind)
 		require.NoError(t, err)
 		require.Equal(t, tc.addrType, src.addrType)
 		require.True(t, src.change)
@@ -73,9 +74,10 @@ func TestSpliceChangeType(t *testing.T) {
 			txscript.IsPayToTaproot(script))
 		require.Equal(t, tc.addrType == lnwallet.WitnessPubKey,
 			txscript.IsPayToWitnessPubKeyHash(script))
-		require.Equal(t, tc.name, changeTypeName(kind))
+		require.Equal(t, tc.name,
+			changeTypeName(kind, lnwallet.WitnessPubKey))
 
-		placeholder := changePlaceholder(kind)
+		placeholder := changePlaceholder(kind, lnwallet.WitnessPubKey)
 		require.Len(t, placeholder, len(script))
 		require.Equal(t,
 			interactivetx.OutputWeight(script),
@@ -91,4 +93,32 @@ func TestSpliceChangeType(t *testing.T) {
 
 	_, err := spliceChangeType(lnrpc.SpliceChangeType(7))
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
+}
+
+// TestSpliceChangeNodeDefault checks a splice that leaves the change type to
+// the node gets the node's (change-address-type), and one that asks for a
+// type gets it whatever the node's is.
+func TestSpliceChangeNodeDefault(t *testing.T) {
+	t.Parallel()
+
+	for _, def := range []lnwallet.AddressType{
+		lnwallet.WitnessPubKey, lnwallet.TaprootPubkey,
+	} {
+		require.Equal(t, def,
+			spliceChangeAddrType(splice.ChangeDefault, def))
+		require.Equal(t, lnwallet.TaprootPubkey,
+			spliceChangeAddrType(splice.ChangeP2TR, def))
+		require.Equal(t, lnwallet.WitnessPubKey,
+			spliceChangeAddrType(splice.ChangeP2WKH, def))
+
+		src := &changeAddresses{}
+		_, err := spliceChangeScript(src, def)(splice.ChangeDefault)
+		require.NoError(t, err)
+		require.Equal(t, def, src.addrType)
+		require.Len(t, changePlaceholder(splice.ChangeDefault, def),
+			map[lnwallet.AddressType]int{
+				lnwallet.WitnessPubKey: 22,
+				lnwallet.TaprootPubkey: 34,
+			}[def])
+	}
 }

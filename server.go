@@ -6287,16 +6287,15 @@ func (s *server) SendToPeer(pubKey [33]byte,
 }
 
 // newSweepPkScriptGen creates closure that generates a new public key script
-// which should be used to sweep any funds into the on-chain wallet.
-// Specifically, the script generated is a version 0, pay-to-witness-pubkey-hash
-// (p2wkh) output.
+// which should be used to sweep any funds into the on-chain wallet: a P2TR
+// output, or one of the configured change-address-type.
 func newSweepPkScriptGen(
-	wallet lnwallet.WalletController,
+	wallet *lnwallet.LightningWallet,
 	netParams *chaincfg.Params) func() fn.Result[lnwallet.AddrWithKey] {
 
 	return func() fn.Result[lnwallet.AddrWithKey] {
 		sweepAddr, err := wallet.NewAddress(
-			lnwallet.TaprootPubkey, false,
+			wallet.OwnAddrType(lnwallet.TaprootPubkey), false,
 			lnwallet.DefaultAccountName,
 		)
 		if err != nil {

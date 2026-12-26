@@ -56,7 +56,8 @@ type Request struct {
 type ChangeType uint8
 
 const (
-	// ChangeDefault leaves the type to the node: P2WKH.
+	// ChangeDefault leaves the type to the node: P2WKH, or its
+	// change-address-type.
 	ChangeDefault ChangeType = iota
 
 	// ChangeP2WKH asks for a P2WKH change address.

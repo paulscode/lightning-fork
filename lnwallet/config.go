@@ -71,6 +71,11 @@ type Config struct {
 	// coins when funding a transaction.
 	CoinSelectionStrategy wallet.CoinSelectionStrategy
 
+	// OwnAddressType, if set, is the address type of the new addresses
+	// the node makes for itself: change, sweeps, cooperative closes,
+	// splices. Unset, each keeps lnd's own choice (see OwnAddrType).
+	OwnAddressType fn.Option[AddressType]
+
 	// AuxLeafStore is an optional store that can be used to store auxiliary
 	// leaves for certain custom channel types.
 	AuxLeafStore fn.Option[AuxLeafStore]
