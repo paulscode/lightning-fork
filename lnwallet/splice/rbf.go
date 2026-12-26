@@ -290,7 +290,11 @@ func (m *Machine) ourPart(a *active, feeRate chainfee.SatPerKWeight) (
 	case len(outs) == 1:
 		change = outs[0].PkScript
 	case m.cfg.ChangeScript != nil:
-		if script, err := m.cfg.ChangeScript(); err == nil {
+		kind := ChangeDefault
+		if a.request != nil {
+			kind = a.request.Change
+		}
+		if script, err := m.cfg.ChangeScript(kind); err == nil {
 			change = script
 		}
 	}

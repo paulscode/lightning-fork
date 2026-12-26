@@ -180,8 +180,9 @@ type Config struct {
 	// wallet's coin selection lock. Nil runs it without.
 	WithCoinSelectLock func(func() error) error
 
-	// ChangeScript returns a fresh change script of the wallet.
-	ChangeScript func() ([]byte, error)
+	// ChangeScript returns a fresh change script of the wallet, of the
+	// type asked for (ChangeDefault: the node's).
+	ChangeScript func(ChangeType) ([]byte, error)
 
 	// CheckMempool tests whether the backend would accept a fully signed
 	// transaction, before our tx_signatures leave when we sign last. Nil

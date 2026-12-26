@@ -53,11 +53,12 @@ var spliceCommand = cli.Command{
 	Both nodes must support splicing.`,
 	Subcommands: []cli.Command{
 		{
-			Name:      "in",
-			Usage:     "Add funds from the wallet to the channel.",
-			ArgsUsage: "--chan_point=X --amt=N | --max [--utxo=O ...]",
-			Flags:     append(spliceFlags, utxoFlag),
-			Action:    actionDecorator(spliceIn),
+			Name:  "in",
+			Usage: "Add funds from the wallet to the channel.",
+			ArgsUsage: "--chan_point=X --amt=N | --max [--utxo=O ...] " +
+				"[--change_type=p2wkh|p2tr]",
+			Flags:  append(spliceFlags, utxoFlag, changeTypeFlag),
+			Action: actionDecorator(spliceIn),
 		},
 		{
 			Name: "out",
@@ -79,7 +80,7 @@ var spliceCommand = cli.Command{
 			Flags: append(estimateFlags(), cli.StringFlag{
 				Name:  "addr",
 				Usage: "for out: where the funds would go",
-			}, utxoFlag),
+			}, utxoFlag, changeTypeFlag),
 			Action: actionDecorator(spliceEstimate),
 		},
 	},
@@ -91,6 +92,28 @@ var utxoFlag = cli.StringSliceFlag{
 	Usage: "for in: a wallet coin, txid:index, the splice may spend; " +
 		"repeat it for several. Only these are spent (the amount, " +
 		"or with --max all of them); without it the wallet chooses",
+}
+
+// changeTypeFlag chooses the address type of a splice in's change.
+var changeTypeFlag = cli.StringFlag{
+	Name: "change_type",
+	Usage: "for in: the address type of the change, p2wkh or p2tr; " +
+		"the node's (p2wkh) if empty",
+}
+
+// spliceChangeType parses the --change_type flag.
+func spliceChangeType(ctx *cli.Context) (lnrpc.SpliceChangeType, error) {
+	switch ctx.String("change_type") {
+	case "":
+		return lnrpc.SpliceChangeType_SPLICE_CHANGE_DEFAULT, nil
+	case "p2wkh":
+		return lnrpc.SpliceChangeType_SPLICE_CHANGE_P2WKH, nil
+	case "p2tr":
+		return lnrpc.SpliceChangeType_SPLICE_CHANGE_P2TR, nil
+	default:
+		return 0, fmt.Errorf("unknown change_type %q: p2wkh or p2tr",
+			ctx.String("change_type"))
+	}
 }
 
 // spliceUtxos parses the --utxo flags.
@@ -145,6 +168,10 @@ func runSplice(ctx *cli.Context, dir lnrpc.SpliceDirection) error {
 	if err != nil {
 		return err
 	}
+	changeType, err := spliceChangeType(ctx)
+	if err != nil {
+		return err
+	}
 
 	stream, err := client.SpliceChannel(ctxc, &lnrpc.SpliceChannelRequest{
 		ChannelPoint: chanPoint,
@@ -156,6 +183,7 @@ func runSplice(ctx *cli.Context, dir lnrpc.SpliceDirection) error {
 		Addr:         ctx.String("addr"),
 		ForceLowFee:  ctx.Bool("force_low_fee"),
 		Outpoints:    outpoints,
+		ChangeType:   changeType,
 	})
 	if err != nil {
 		return err
@@ -204,6 +232,10 @@ func spliceEstimate(ctx *cli.Context) error {
 	if err != nil {
 		return err
 	}
+	changeType, err := spliceChangeType(ctx)
+	if err != nil {
+		return err
+	}
 
 	resp, err := client.EstimateSplice(ctxc, &lnrpc.EstimateSpliceRequest{
 		ChannelPoint: chanPoint,
@@ -214,6 +246,7 @@ func spliceEstimate(ctx *cli.Context) error {
 		TargetConf:   int32(ctx.Int64("conf_target")),
 		Addr:         ctx.String("addr"),
 		Outpoints:    outpoints,
+		ChangeType:   changeType,
 	})
 	if err != nil {
 		return err

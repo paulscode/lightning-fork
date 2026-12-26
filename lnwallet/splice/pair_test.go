@@ -82,7 +82,7 @@ func newNode(t *testing.T, ch *lnwallet.LightningChannel,
 		Signer:      signer,
 		Estimator:   chainfee.NewStaticEstimator(2_500, 253),
 		DustLimit:   dustLimit,
-		ChangeScript: func() ([]byte, error) {
+		ChangeScript: func(ChangeType) ([]byte, error) {
 			return input.WitnessPubKeyHash(
 				changeKey.PubKey().SerializeCompressed(),
 			)
@@ -1472,67 +1472,112 @@ func TestSpliceSigningFailsForGood(t *testing.T) {
 	require.Empty(t, p.alice.wallet.publishedTxs())
 }
 
-// TestSpliceInChangeMatchesEstimate runs a splice in with P2TR change, as
-// the node's wallet makes it, and checks the estimate's fee, with a P2TR
-// change placeholder, is the fee the transaction pays: a P2WPKH placeholder
-// would come out short.
+// TestSpliceInChangeMatchesEstimate runs a splice in with change of each
+// type a request can ask for, and checks the machine asks the wallet for
+// that type and the estimate's fee, with a placeholder of the same type,
+// is the fee the transaction pays. A placeholder of the other type would
+// be 12 bytes (48 weight units) off.
 func TestSpliceInChangeMatchesEstimate(t *testing.T) {
 	t.Parallel()
 
-	p := newSplicePair(t)
-	key, err := btcec.NewPrivateKey()
-	require.NoError(t, err)
-	change, err := input.PayToTaprootScript(key.PubKey())
-	require.NoError(t, err)
-	p.alice.machine.cfg.ChangeScript = func() ([]byte, error) {
-		return change, nil
+	tests := []struct {
+		name        string
+		change      ChangeType
+		taproot     bool
+		placeholder []byte
+		other       []byte
+	}{
+		{"default", ChangeDefault, false, p2wpkh(9), p2tr(9)},
+		{"p2wkh", ChangeP2WKH, false, p2wpkh(9), p2tr(9)},
+		{"p2tr", ChangeP2TR, true, p2tr(9), p2wpkh(9)},
 	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	c := p.alice.fund(t, 1, 40_000_000)
-	state := p.alice.ch.State()
-	const (
-		amount = btcutil.Amount(10_000_000)
-		rate   = chainfee.SatPerKWeight(2_500)
-	)
-	est := EstimateRequest{
-		Request: Request{
-			Direction: DirectionIn, Amount: amount, FeeRate: rate,
-		},
-		Capacity:     state.Capacity,
-		LocalBalance: state.LocalCommitment.LocalBalance.ToSatoshis(),
-		Coins:        []Coin{c},
-		ChangeScript: p2tr(9),
-		DustLimit:    dustLimit,
-		Estimator:    chainfee.NewStaticEstimator(2_500, 253),
+			p := newSplicePair(t)
+			key, err := btcec.NewPrivateKey()
+			require.NoError(t, err)
+			p2trChange, err := input.PayToTaprootScript(key.PubKey())
+			require.NoError(t, err)
+			p2wkhChange, err := input.WitnessPubKeyHash(
+				key.PubKey().SerializeCompressed(),
+			)
+			require.NoError(t, err)
+
+			// The wallet of server_splice.go: P2TR only when asked.
+			var asked []ChangeType
+			p.alice.machine.cfg.ChangeScript = func(
+				kind ChangeType) ([]byte, error) {
+
+				asked = append(asked, kind)
+				if kind == ChangeP2TR {
+					return p2trChange, nil
+				}
+
+				return p2wkhChange, nil
+			}
+			change := p2wkhChange
+			if tc.taproot {
+				change = p2trChange
+			}
+
+			c := p.alice.fund(t, 1, 40_000_000)
+			state := p.alice.ch.State()
+			const (
+				amount = btcutil.Amount(10_000_000)
+				rate   = chainfee.SatPerKWeight(2_500)
+			)
+			est := EstimateRequest{
+				Request: Request{
+					Direction: DirectionIn, Amount: amount,
+					FeeRate: rate, Change: tc.change,
+				},
+				Capacity: state.Capacity,
+				LocalBalance: state.LocalCommitment.LocalBalance.
+					ToSatoshis(),
+				Coins:        []Coin{c},
+				ChangeScript: tc.placeholder,
+				DustLimit:    dustLimit,
+				Estimator: chainfee.NewStaticEstimator(
+					2_500, 253,
+				),
+			}
+			e, err := EstimateSplice(est)
+			require.NoError(t, err)
+			require.Empty(t, e.RefusalCode)
+
+			updates, err := p.alice.machine.Splice(est.Request)
+			require.NoError(t, err)
+			requireUpdates(t, updates,
+				StatePreparing, StateNegotiating, StateSigned,
+				StateBroadcast,
+			)
+			require.Equal(t, []ChangeType{tc.change}, asked)
+			p.alice.machine.mu.Lock()
+			tx, err := p.alice.machine.signedTx()
+			p.alice.machine.mu.Unlock()
+			require.NoError(t, err)
+
+			var changeValue btcutil.Amount
+			for _, out := range tx.TxOut {
+				if bytes.Equal(out.PkScript, change) {
+					changeValue = btcutil.Amount(out.Value)
+				}
+			}
+			require.Positive(t, changeValue)
+			paid := c.Value - amount - changeValue
+			require.Equal(t, e.Fee, paid)
+
+			// The other type's placeholder is 48 weight units off.
+			est.ChangeScript = tc.other
+			off, err := EstimateSplice(est)
+			require.NoError(t, err)
+			if tc.taproot {
+				require.Equal(t, e.Weight-48, off.Weight)
+			} else {
+				require.Equal(t, e.Weight+48, off.Weight)
+			}
+		})
 	}
-	e, err := EstimateSplice(est)
-	require.NoError(t, err)
-	require.Empty(t, e.RefusalCode)
-
-	updates, err := p.alice.machine.Splice(est.Request)
-	require.NoError(t, err)
-	requireUpdates(t, updates,
-		StatePreparing, StateNegotiating, StateSigned, StateBroadcast,
-	)
-	p.alice.machine.mu.Lock()
-	tx, err := p.alice.machine.signedTx()
-	p.alice.machine.mu.Unlock()
-	require.NoError(t, err)
-
-	var changeValue btcutil.Amount
-	for _, out := range tx.TxOut {
-		if bytes.Equal(out.PkScript, change) {
-			changeValue = btcutil.Amount(out.Value)
-		}
-	}
-	require.Positive(t, changeValue)
-	paid := c.Value - amount - changeValue
-	require.Equal(t, e.Fee, paid)
-
-	// The P2WPKH placeholder of before: 12 bytes, 48 weight units, short.
-	est.ChangeScript = p2wpkh(9)
-	short, err := EstimateSplice(est)
-	require.NoError(t, err)
-	require.Equal(t, e.Weight-48, short.Weight)
-	require.Less(t, short.Fee, paid)
 }

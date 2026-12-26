@@ -224,13 +224,25 @@ type spliceAddressSource interface {
 		account string) (btcutil.Address, error)
 }
 
+// spliceChangeAddrType is the wallet address type of a splice's change: P2TR
+// only when the request asks for it, P2WKH otherwise.
+func spliceChangeAddrType(kind splice.ChangeType) lnwallet.AddressType {
+	if kind == splice.ChangeP2TR {
+		return lnwallet.TaprootPubkey
+	}
+
+	return lnwallet.WitnessPubKey
+}
+
 // spliceChangeScript returns the change scripts of the splices this node
-// starts: a new P2TR change address of the default account, as the wallet's
-// change is for channel opens and sends since lnd 0.15.
-func spliceChangeScript(wallet spliceAddressSource) func() ([]byte, error) {
-	return func() ([]byte, error) {
+// starts: a new change address of the default account, P2WKH unless the
+// splice asks for P2TR.
+func spliceChangeScript(
+	wallet spliceAddressSource) func(splice.ChangeType) ([]byte, error) {
+
+	return func(kind splice.ChangeType) ([]byte, error) {
 		addr, err := wallet.NewAddress(
-			lnwallet.TaprootPubkey, true,
+			spliceChangeAddrType(kind), true,
 			lnwallet.DefaultAccountName,
 		)
 		if err != nil {

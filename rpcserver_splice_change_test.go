@@ -8,13 +8,16 @@ import (
 	"github.com/btcsuite/btcd/mempool"
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
+	"github.com/lightningnetwork/lnd/lnrpc"
 	"github.com/lightningnetwork/lnd/lnwallet"
 	"github.com/lightningnetwork/lnd/lnwallet/interactivetx"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // changeAddresses is a wallet's address source that records what it was
-// asked for.
+// asked for, and makes addresses of that type.
 type changeAddresses struct {
 	addrType lnwallet.AddressType
 	change   bool
@@ -25,38 +28,67 @@ func (c *changeAddresses) NewAddress(t lnwallet.AddressType, change bool,
 	account string) (btcutil.Address, error) {
 
 	c.addrType, c.change, c.account = t, change, account
+	if t == lnwallet.TaprootPubkey {
+		return btcutil.NewAddressTaproot(
+			make([]byte, 32), &chaincfg.RegressionNetParams,
+		)
+	}
 
-	return btcutil.NewAddressTaproot(
-		make([]byte, 32), &chaincfg.RegressionNetParams,
+	return btcutil.NewAddressWitnessPubKeyHash(
+		make([]byte, 20), &chaincfg.RegressionNetParams,
 	)
 }
 
-// TestSpliceChangeP2TR checks a splice's change goes to a new P2TR change
-// address of the default account, as a channel open's does, and that the
-// estimate weighs the same change output, at the same dust limit.
-func TestSpliceChangeP2TR(t *testing.T) {
+// TestSpliceChangeType checks a splice's change goes to a new change
+// address of the default account, P2WKH unless the request asks for P2TR,
+// and that the estimate weighs the same change output, at the same dust
+// limit.
+func TestSpliceChangeType(t *testing.T) {
 	t.Parallel()
 
-	src := &changeAddresses{}
-	script, err := spliceChangeScript(src)()
-	require.NoError(t, err)
-	require.Equal(t, lnwallet.TaprootPubkey, src.addrType)
-	require.True(t, src.change)
-	require.Equal(t, lnwallet.DefaultAccountName, src.account)
-	require.True(t, txscript.IsPayToTaproot(script))
+	tests := []struct {
+		rpc      lnrpc.SpliceChangeType
+		addrType lnwallet.AddressType
+		name     string
+		dust     btcutil.Amount
+	}{
+		{lnrpc.SpliceChangeType_SPLICE_CHANGE_DEFAULT,
+			lnwallet.WitnessPubKey, "p2wkh", 294},
+		{lnrpc.SpliceChangeType_SPLICE_CHANGE_P2WKH,
+			lnwallet.WitnessPubKey, "p2wkh", 294},
+		{lnrpc.SpliceChangeType_SPLICE_CHANGE_P2TR,
+			lnwallet.TaprootPubkey, "p2tr", 330},
+	}
+	for _, tc := range tests {
+		kind, err := spliceChangeType(tc.rpc)
+		require.NoError(t, err)
 
-	placeholder := p2trPlaceholder()
-	require.True(t, txscript.IsPayToTaproot(placeholder))
-	require.Len(t, placeholder, len(script))
-	require.Equal(t,
-		interactivetx.OutputWeight(script),
-		interactivetx.OutputWeight(placeholder))
+		src := &changeAddresses{}
+		script, err := spliceChangeScript(src)(kind)
+		require.NoError(t, err)
+		require.Equal(t, tc.addrType, src.addrType)
+		require.True(t, src.change)
+		require.Equal(t, lnwallet.DefaultAccountName, src.account)
+		require.Equal(t, tc.addrType == lnwallet.TaprootPubkey,
+			txscript.IsPayToTaproot(script))
+		require.Equal(t, tc.addrType == lnwallet.WitnessPubKey,
+			txscript.IsPayToWitnessPubKeyHash(script))
+		require.Equal(t, tc.name, changeTypeName(kind))
 
-	// The dust limit of the placeholder is a P2TR output's, not the
-	// P2WPKH one of before.
-	dust := btcutil.Amount(mempool.GetDustThreshold(
-		&wire.TxOut{PkScript: script},
-	))
-	require.Equal(t, btcutil.Amount(330), dust)
-	require.Equal(t, dust, lnwallet.DustLimitForSize(len(placeholder)))
+		placeholder := changePlaceholder(kind)
+		require.Len(t, placeholder, len(script))
+		require.Equal(t,
+			interactivetx.OutputWeight(script),
+			interactivetx.OutputWeight(placeholder))
+
+		dust := btcutil.Amount(mempool.GetDustThreshold(
+			&wire.TxOut{PkScript: script},
+		))
+		require.Equal(t, tc.dust, dust)
+		require.Equal(t, dust,
+			lnwallet.DustLimitForSize(len(placeholder)))
+	}
+
+	_, err := spliceChangeType(lnrpc.SpliceChangeType(7))
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
 }
