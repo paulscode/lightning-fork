@@ -5157,6 +5157,10 @@
             "$ref": "#/definitions/lnrpcOutPoint"
           },
           "description": "For SPLICE_IN, the only coins of the wallet the splice may spend (coin\ncontrol), at most 251. Only confirmed P2WKH and P2TR coins can be spent,\nnever coinbase outputs. Empty: the wallet chooses."
+        },
+        "change_type": {
+          "$ref": "#/definitions/lnrpcSpliceChangeType",
+          "description": "For SPLICE_IN, the address type of the change, if there is any. The\nestimate weighs a change output of that type."
         }
       }
     },
@@ -5234,6 +5238,10 @@
         "refusal_code": {
           "type": "string",
           "description": "Empty when the splice is possible; otherwise why not: \"insufficient_funds\",\n\"immature_inputs\", \"unknown_coin\" (an outpoint asked for isn't a coin the\nsplice can spend: only confirmed P2WKH and P2TR coins, never coinbase\noutputs, at most 251), \"below_min\", \"above_max_out\", \"fee_below_floor\",\n\"reserve_on_change\", \"close_address_set\", \"node_cap\", or one of\nChannel.splice_status's values."
+        },
+        "change_type": {
+          "type": "string",
+          "description": "For SPLICE_IN, the address type of the change the splice would make:\n\"p2wkh\" or \"p2tr\"."
         }
       }
     },
@@ -8133,8 +8141,23 @@
             "$ref": "#/definitions/lnrpcOutPoint"
           },
           "description": "For SPLICE_IN, the only coins of the wallet the splice may spend (coin\ncontrol), at most 251. Only confirmed P2WKH and P2TR coins can be spent,\nnever coinbase outputs. Empty: the wallet chooses."
+        },
+        "change_type": {
+          "$ref": "#/definitions/lnrpcSpliceChangeType",
+          "description": "As in EstimateSpliceRequest."
         }
       }
+    },
+    "lnrpcSpliceChangeType": {
+      "type": "string",
+      "enum": [
+        "SPLICE_CHANGE_DEFAULT",
+        "SPLICE_CHANGE_P2WKH",
+        "SPLICE_CHANGE_P2TR"
+      ],
+      "default": "SPLICE_CHANGE_DEFAULT",
+      "description": " - SPLICE_CHANGE_DEFAULT: The node's choice: P2WKH.\n - SPLICE_CHANGE_P2WKH: A P2WKH change address.\n - SPLICE_CHANGE_P2TR: A P2TR change address.",
+      "title": "The address type of a splice in's change."
     },
     "lnrpcSpliceDirection": {
       "type": "string",

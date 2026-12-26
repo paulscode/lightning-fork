@@ -364,6 +364,59 @@ func (SpliceDirection) EnumDescriptor() ([]byte, []int) {
 	return file_lightning_proto_rawDescGZIP(), []int{4}
 }
 
+// The address type of a splice in's change.
+type SpliceChangeType int32
+
+const (
+	// The node's choice: P2WKH.
+	SpliceChangeType_SPLICE_CHANGE_DEFAULT SpliceChangeType = 0
+	// A P2WKH change address.
+	SpliceChangeType_SPLICE_CHANGE_P2WKH SpliceChangeType = 1
+	// A P2TR change address.
+	SpliceChangeType_SPLICE_CHANGE_P2TR SpliceChangeType = 2
+)
+
+// Enum value maps for SpliceChangeType.
+var (
+	SpliceChangeType_name = map[int32]string{
+		0: "SPLICE_CHANGE_DEFAULT",
+		1: "SPLICE_CHANGE_P2WKH",
+		2: "SPLICE_CHANGE_P2TR",
+	}
+	SpliceChangeType_value = map[string]int32{
+		"SPLICE_CHANGE_DEFAULT": 0,
+		"SPLICE_CHANGE_P2WKH":   1,
+		"SPLICE_CHANGE_P2TR":    2,
+	}
+)
+
+func (x SpliceChangeType) Enum() *SpliceChangeType {
+	p := new(SpliceChangeType)
+	*p = x
+	return p
+}
+
+func (x SpliceChangeType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SpliceChangeType) Descriptor() protoreflect.EnumDescriptor {
+	return file_lightning_proto_enumTypes[5].Descriptor()
+}
+
+func (SpliceChangeType) Type() protoreflect.EnumType {
+	return &file_lightning_proto_enumTypes[5]
+}
+
+func (x SpliceChangeType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SpliceChangeType.Descriptor instead.
+func (SpliceChangeType) EnumDescriptor() ([]byte, []int) {
+	return file_lightning_proto_rawDescGZIP(), []int{5}
+}
+
 type Initiator int32
 
 const (
@@ -400,11 +453,11 @@ func (x Initiator) String() string {
 }
 
 func (Initiator) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[5].Descriptor()
+	return file_lightning_proto_enumTypes[6].Descriptor()
 }
 
 func (Initiator) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[5]
+	return &file_lightning_proto_enumTypes[6]
 }
 
 func (x Initiator) Number() protoreflect.EnumNumber {
@@ -413,7 +466,7 @@ func (x Initiator) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Initiator.Descriptor instead.
 func (Initiator) EnumDescriptor() ([]byte, []int) {
-	return file_lightning_proto_rawDescGZIP(), []int{5}
+	return file_lightning_proto_rawDescGZIP(), []int{6}
 }
 
 type ResolutionType int32
@@ -465,11 +518,11 @@ func (x ResolutionType) String() string {
 }
 
 func (ResolutionType) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[6].Descriptor()
+	return file_lightning_proto_enumTypes[7].Descriptor()
 }
 
 func (ResolutionType) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[6]
+	return &file_lightning_proto_enumTypes[7]
 }
 
 func (x ResolutionType) Number() protoreflect.EnumNumber {
@@ -478,7 +531,7 @@ func (x ResolutionType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ResolutionType.Descriptor instead.
 func (ResolutionType) EnumDescriptor() ([]byte, []int) {
-	return file_lightning_proto_rawDescGZIP(), []int{6}
+	return file_lightning_proto_rawDescGZIP(), []int{7}
 }
 
 type ResolutionOutcome int32
@@ -536,11 +589,11 @@ func (x ResolutionOutcome) String() string {
 }
 
 func (ResolutionOutcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[7].Descriptor()
+	return file_lightning_proto_enumTypes[8].Descriptor()
 }
 
 func (ResolutionOutcome) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[7]
+	return &file_lightning_proto_enumTypes[8]
 }
 
 func (x ResolutionOutcome) Number() protoreflect.EnumNumber {
@@ -549,7 +602,7 @@ func (x ResolutionOutcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ResolutionOutcome.Descriptor instead.
 func (ResolutionOutcome) EnumDescriptor() ([]byte, []int) {
-	return file_lightning_proto_rawDescGZIP(), []int{7}
+	return file_lightning_proto_rawDescGZIP(), []int{8}
 }
 
 type GraphCacheStatus int32
@@ -588,11 +641,11 @@ func (x GraphCacheStatus) String() string {
 }
 
 func (GraphCacheStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[8].Descriptor()
+	return file_lightning_proto_enumTypes[9].Descriptor()
 }
 
 func (GraphCacheStatus) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[8]
+	return &file_lightning_proto_enumTypes[9]
 }
 
 func (x GraphCacheStatus) Number() protoreflect.EnumNumber {
@@ -601,7 +654,7 @@ func (x GraphCacheStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use GraphCacheStatus.Descriptor instead.
 func (GraphCacheStatus) EnumDescriptor() ([]byte, []int) {
-	return file_lightning_proto_rawDescGZIP(), []int{8}
+	return file_lightning_proto_rawDescGZIP(), []int{9}
 }
 
 type NodeMetricType int32
@@ -634,11 +687,11 @@ func (x NodeMetricType) String() string {
 }
 
 func (NodeMetricType) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[9].Descriptor()
+	return file_lightning_proto_enumTypes[10].Descriptor()
 }
 
 func (NodeMetricType) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[9]
+	return &file_lightning_proto_enumTypes[10]
 }
 
 func (x NodeMetricType) Number() protoreflect.EnumNumber {
@@ -647,7 +700,7 @@ func (x NodeMetricType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use NodeMetricType.Descriptor instead.
 func (NodeMetricType) EnumDescriptor() ([]byte, []int) {
-	return file_lightning_proto_rawDescGZIP(), []int{9}
+	return file_lightning_proto_rawDescGZIP(), []int{10}
 }
 
 type InvoiceHTLCState int32
@@ -683,11 +736,11 @@ func (x InvoiceHTLCState) String() string {
 }
 
 func (InvoiceHTLCState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[10].Descriptor()
+	return file_lightning_proto_enumTypes[11].Descriptor()
 }
 
 func (InvoiceHTLCState) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[10]
+	return &file_lightning_proto_enumTypes[11]
 }
 
 func (x InvoiceHTLCState) Number() protoreflect.EnumNumber {
@@ -696,7 +749,7 @@ func (x InvoiceHTLCState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use InvoiceHTLCState.Descriptor instead.
 func (InvoiceHTLCState) EnumDescriptor() ([]byte, []int) {
-	return file_lightning_proto_rawDescGZIP(), []int{10}
+	return file_lightning_proto_rawDescGZIP(), []int{11}
 }
 
 type PaymentFailureReason int32
@@ -760,11 +813,11 @@ func (x PaymentFailureReason) String() string {
 }
 
 func (PaymentFailureReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[11].Descriptor()
+	return file_lightning_proto_enumTypes[12].Descriptor()
 }
 
 func (PaymentFailureReason) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[11]
+	return &file_lightning_proto_enumTypes[12]
 }
 
 func (x PaymentFailureReason) Number() protoreflect.EnumNumber {
@@ -773,7 +826,7 @@ func (x PaymentFailureReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PaymentFailureReason.Descriptor instead.
 func (PaymentFailureReason) EnumDescriptor() ([]byte, []int) {
-	return file_lightning_proto_rawDescGZIP(), []int{11}
+	return file_lightning_proto_rawDescGZIP(), []int{12}
 }
 
 type FeatureBit int32
@@ -881,11 +934,11 @@ func (x FeatureBit) String() string {
 }
 
 func (FeatureBit) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[12].Descriptor()
+	return file_lightning_proto_enumTypes[13].Descriptor()
 }
 
 func (FeatureBit) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[12]
+	return &file_lightning_proto_enumTypes[13]
 }
 
 func (x FeatureBit) Number() protoreflect.EnumNumber {
@@ -894,7 +947,7 @@ func (x FeatureBit) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FeatureBit.Descriptor instead.
 func (FeatureBit) EnumDescriptor() ([]byte, []int) {
-	return file_lightning_proto_rawDescGZIP(), []int{12}
+	return file_lightning_proto_rawDescGZIP(), []int{13}
 }
 
 type UpdateFailure int32
@@ -936,11 +989,11 @@ func (x UpdateFailure) String() string {
 }
 
 func (UpdateFailure) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[13].Descriptor()
+	return file_lightning_proto_enumTypes[14].Descriptor()
 }
 
 func (UpdateFailure) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[13]
+	return &file_lightning_proto_enumTypes[14]
 }
 
 func (x UpdateFailure) Number() protoreflect.EnumNumber {
@@ -949,7 +1002,7 @@ func (x UpdateFailure) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use UpdateFailure.Descriptor instead.
 func (UpdateFailure) EnumDescriptor() ([]byte, []int) {
-	return file_lightning_proto_rawDescGZIP(), []int{13}
+	return file_lightning_proto_rawDescGZIP(), []int{14}
 }
 
 type ChannelCloseSummary_ClosureType int32
@@ -994,11 +1047,11 @@ func (x ChannelCloseSummary_ClosureType) String() string {
 }
 
 func (ChannelCloseSummary_ClosureType) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[14].Descriptor()
+	return file_lightning_proto_enumTypes[15].Descriptor()
 }
 
 func (ChannelCloseSummary_ClosureType) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[14]
+	return &file_lightning_proto_enumTypes[15]
 }
 
 func (x ChannelCloseSummary_ClosureType) Number() protoreflect.EnumNumber {
@@ -1054,11 +1107,11 @@ func (x Peer_SyncType) String() string {
 }
 
 func (Peer_SyncType) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[15].Descriptor()
+	return file_lightning_proto_enumTypes[16].Descriptor()
 }
 
 func (Peer_SyncType) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[15]
+	return &file_lightning_proto_enumTypes[16]
 }
 
 func (x Peer_SyncType) Number() protoreflect.EnumNumber {
@@ -1100,11 +1153,11 @@ func (x PeerEvent_EventType) String() string {
 }
 
 func (PeerEvent_EventType) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[16].Descriptor()
+	return file_lightning_proto_enumTypes[17].Descriptor()
 }
 
 func (PeerEvent_EventType) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[16]
+	return &file_lightning_proto_enumTypes[17]
 }
 
 func (x PeerEvent_EventType) Number() protoreflect.EnumNumber {
@@ -1155,11 +1208,11 @@ func (x PendingChannelsResponse_ForceClosedChannel_AnchorState) String() string 
 }
 
 func (PendingChannelsResponse_ForceClosedChannel_AnchorState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[17].Descriptor()
+	return file_lightning_proto_enumTypes[18].Descriptor()
 }
 
 func (PendingChannelsResponse_ForceClosedChannel_AnchorState) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[17]
+	return &file_lightning_proto_enumTypes[18]
 }
 
 func (x PendingChannelsResponse_ForceClosedChannel_AnchorState) Number() protoreflect.EnumNumber {
@@ -1222,11 +1275,11 @@ func (x ChannelEventUpdate_UpdateType) String() string {
 }
 
 func (ChannelEventUpdate_UpdateType) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[18].Descriptor()
+	return file_lightning_proto_enumTypes[19].Descriptor()
 }
 
 func (ChannelEventUpdate_UpdateType) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[18]
+	return &file_lightning_proto_enumTypes[19]
 }
 
 func (x ChannelEventUpdate_UpdateType) Number() protoreflect.EnumNumber {
@@ -1274,11 +1327,11 @@ func (x Invoice_InvoiceState) String() string {
 }
 
 func (Invoice_InvoiceState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[19].Descriptor()
+	return file_lightning_proto_enumTypes[20].Descriptor()
 }
 
 func (Invoice_InvoiceState) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[19]
+	return &file_lightning_proto_enumTypes[20]
 }
 
 func (x Invoice_InvoiceState) Number() protoreflect.EnumNumber {
@@ -1336,11 +1389,11 @@ func (x Payment_PaymentStatus) String() string {
 }
 
 func (Payment_PaymentStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[20].Descriptor()
+	return file_lightning_proto_enumTypes[21].Descriptor()
 }
 
 func (Payment_PaymentStatus) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[20]
+	return &file_lightning_proto_enumTypes[21]
 }
 
 func (x Payment_PaymentStatus) Number() protoreflect.EnumNumber {
@@ -1385,11 +1438,11 @@ func (x HTLCAttempt_HTLCStatus) String() string {
 }
 
 func (HTLCAttempt_HTLCStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[21].Descriptor()
+	return file_lightning_proto_enumTypes[22].Descriptor()
 }
 
 func (HTLCAttempt_HTLCStatus) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[21]
+	return &file_lightning_proto_enumTypes[22]
 }
 
 func (x HTLCAttempt_HTLCStatus) Number() protoreflect.EnumNumber {
@@ -1523,11 +1576,11 @@ func (x Failure_FailureCode) String() string {
 }
 
 func (Failure_FailureCode) Descriptor() protoreflect.EnumDescriptor {
-	return file_lightning_proto_enumTypes[22].Descriptor()
+	return file_lightning_proto_enumTypes[23].Descriptor()
 }
 
 func (Failure_FailureCode) Type() protoreflect.EnumType {
-	return &file_lightning_proto_enumTypes[22]
+	return &file_lightning_proto_enumTypes[23]
 }
 
 func (x Failure_FailureCode) Number() protoreflect.EnumNumber {
@@ -5599,7 +5652,10 @@ type EstimateSpliceRequest struct {
 	//For SPLICE_IN, the only coins of the wallet the splice may spend (coin
 	//control), at most 251. Only confirmed P2WKH and P2TR coins can be spent,
 	//never coinbase outputs. Empty: the wallet chooses.
-	Outpoints     []*OutPoint `protobuf:"bytes,8,rep,name=outpoints,proto3" json:"outpoints,omitempty"`
+	Outpoints []*OutPoint `protobuf:"bytes,8,rep,name=outpoints,proto3" json:"outpoints,omitempty"`
+	// For SPLICE_IN, the address type of the change, if there is any. The
+	// estimate weighs a change output of that type.
+	ChangeType    SpliceChangeType `protobuf:"varint,10,opt,name=change_type,json=changeType,proto3,enum=lnrpc.SpliceChangeType" json:"change_type,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5690,6 +5746,13 @@ func (x *EstimateSpliceRequest) GetOutpoints() []*OutPoint {
 	return nil
 }
 
+func (x *EstimateSpliceRequest) GetChangeType() SpliceChangeType {
+	if x != nil {
+		return x.ChangeType
+	}
+	return SpliceChangeType_SPLICE_CHANGE_DEFAULT
+}
+
 type EstimateSpliceResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The splice transaction's fee, all of it paid by this node.
@@ -5729,7 +5792,10 @@ type EstimateSpliceResponse struct {
 	//outputs, at most 251), "below_min", "above_max_out", "fee_below_floor",
 	//"reserve_on_change", "close_address_set", "node_cap", or one of
 	//Channel.splice_status's values.
-	RefusalCode   string `protobuf:"bytes,15,opt,name=refusal_code,json=refusalCode,proto3" json:"refusal_code,omitempty"`
+	RefusalCode string `protobuf:"bytes,15,opt,name=refusal_code,json=refusalCode,proto3" json:"refusal_code,omitempty"`
+	// For SPLICE_IN, the address type of the change the splice would make:
+	// "p2wkh" or "p2tr".
+	ChangeType    string `protobuf:"bytes,18,opt,name=change_type,json=changeType,proto3" json:"change_type,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5869,6 +5935,13 @@ func (x *EstimateSpliceResponse) GetRefusalCode() string {
 	return ""
 }
 
+func (x *EstimateSpliceResponse) GetChangeType() string {
+	if x != nil {
+		return x.ChangeType
+	}
+	return ""
+}
+
 type SpliceChannelRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The channel, by its current or original channel point.
@@ -5895,7 +5968,9 @@ type SpliceChannelRequest struct {
 	//For SPLICE_IN, the only coins of the wallet the splice may spend (coin
 	//control), at most 251. Only confirmed P2WKH and P2TR coins can be spent,
 	//never coinbase outputs. Empty: the wallet chooses.
-	Outpoints     []*OutPoint `protobuf:"bytes,9,rep,name=outpoints,proto3" json:"outpoints,omitempty"`
+	Outpoints []*OutPoint `protobuf:"bytes,9,rep,name=outpoints,proto3" json:"outpoints,omitempty"`
+	// As in EstimateSpliceRequest.
+	ChangeType    SpliceChangeType `protobuf:"varint,11,opt,name=change_type,json=changeType,proto3,enum=lnrpc.SpliceChangeType" json:"change_type,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5991,6 +6066,13 @@ func (x *SpliceChannelRequest) GetOutpoints() []*OutPoint {
 		return x.Outpoints
 	}
 	return nil
+}
+
+func (x *SpliceChannelRequest) GetChangeType() SpliceChangeType {
+	if x != nil {
+		return x.ChangeType
+	}
+	return SpliceChangeType_SPLICE_CHANGE_DEFAULT
 }
 
 type SpliceUpdate struct {
@@ -20408,7 +20490,7 @@ const file_lightning_proto_rawDesc = "" +
 	"\x04time\x18\x05 \x01(\x03R\x04time\x12\x18\n" +
 	"\aoutcome\x18\x06 \x01(\tR\aoutcome\x12\x16\n" +
 	"\x06reason\x18\a \x01(\tR\x06reason\x12(\n" +
-	"\x10reason_from_peer\x18\b \x01(\bR\x0ereasonFromPeer\"\xc7\x02\n" +
+	"\x10reason_from_peer\x18\b \x01(\bR\x0ereasonFromPeer\"\x81\x03\n" +
 	"\x15EstimateSpliceRequest\x128\n" +
 	"\rchannel_point\x18\x01 \x01(\v2\x13.lnrpc.ChannelPointR\fchannelPoint\x124\n" +
 	"\tdirection\x18\x02 \x01(\x0e2\x16.lnrpc.SpliceDirectionR\tdirection\x12\x1d\n" +
@@ -20419,7 +20501,10 @@ const file_lightning_proto_rawDesc = "" +
 	"\vtarget_conf\x18\x06 \x01(\x05R\n" +
 	"targetConf\x12\x12\n" +
 	"\x04addr\x18\a \x01(\tR\x04addr\x12-\n" +
-	"\toutpoints\x18\b \x03(\v2\x0f.lnrpc.OutPointR\toutpoints\"\xac\x04\n" +
+	"\toutpoints\x18\b \x03(\v2\x0f.lnrpc.OutPointR\toutpoints\x128\n" +
+	"\vchange_type\x18\n" +
+	" \x01(\x0e2\x17.lnrpc.SpliceChangeTypeR\n" +
+	"changeType\"\xcd\x04\n" +
 	"\x16EstimateSpliceResponse\x12\x17\n" +
 	"\afee_sat\x18\x01 \x01(\x03R\x06feeSat\x12\x16\n" +
 	"\x06vbytes\x18\x02 \x01(\x03R\x06vbytes\x12\"\n" +
@@ -20439,7 +20524,9 @@ const file_lightning_proto_rawDesc = "" +
 	"\n" +
 	"lock_depth\x18\r \x01(\rR\tlockDepth\x12.\n" +
 	"\x13destination_is_ours\x18\x0e \x01(\bR\x11destinationIsOurs\x12!\n" +
-	"\frefusal_code\x18\x0f \x01(\tR\vrefusalCode\"\xea\x02\n" +
+	"\frefusal_code\x18\x0f \x01(\tR\vrefusalCode\x12\x1f\n" +
+	"\vchange_type\x18\x12 \x01(\tR\n" +
+	"changeType\"\xa4\x03\n" +
 	"\x14SpliceChannelRequest\x128\n" +
 	"\rchannel_point\x18\x01 \x01(\v2\x13.lnrpc.ChannelPointR\fchannelPoint\x124\n" +
 	"\tdirection\x18\x02 \x01(\x0e2\x16.lnrpc.SpliceDirectionR\tdirection\x12\x1d\n" +
@@ -20451,7 +20538,9 @@ const file_lightning_proto_rawDesc = "" +
 	"targetConf\x12\x12\n" +
 	"\x04addr\x18\a \x01(\tR\x04addr\x12\"\n" +
 	"\rforce_low_fee\x18\b \x01(\bR\vforceLowFee\x12-\n" +
-	"\toutpoints\x18\t \x03(\v2\x0f.lnrpc.OutPointR\toutpoints\"\xcc\x01\n" +
+	"\toutpoints\x18\t \x03(\v2\x0f.lnrpc.OutPointR\toutpoints\x128\n" +
+	"\vchange_type\x18\v \x01(\x0e2\x17.lnrpc.SpliceChangeTypeR\n" +
+	"changeType\"\xcc\x01\n" +
 	"\fSpliceUpdate\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x12\n" +
 	"\x04txid\x18\x02 \x01(\tR\x04txid\x12*\n" +
@@ -21684,7 +21773,11 @@ const file_lightning_proto_rawDesc = "" +
 	"\x0fSpliceDirection\x12\r\n" +
 	"\tSPLICE_IN\x10\x00\x12\x0e\n" +
 	"\n" +
-	"SPLICE_OUT\x10\x01*a\n" +
+	"SPLICE_OUT\x10\x01*^\n" +
+	"\x10SpliceChangeType\x12\x19\n" +
+	"\x15SPLICE_CHANGE_DEFAULT\x10\x00\x12\x17\n" +
+	"\x13SPLICE_CHANGE_P2WKH\x10\x01\x12\x16\n" +
+	"\x12SPLICE_CHANGE_P2TR\x10\x02*a\n" +
 	"\tInitiator\x12\x15\n" +
 	"\x11INITIATOR_UNKNOWN\x10\x00\x12\x13\n" +
 	"\x0fINITIATOR_LOCAL\x10\x01\x12\x14\n" +
@@ -21848,7 +21941,7 @@ func file_lightning_proto_rawDescGZIP() []byte {
 	return file_lightning_proto_rawDescData
 }
 
-var file_lightning_proto_enumTypes = make([]protoimpl.EnumInfo, 23)
+var file_lightning_proto_enumTypes = make([]protoimpl.EnumInfo, 24)
 var file_lightning_proto_msgTypes = make([]protoimpl.MessageInfo, 241)
 var file_lightning_proto_goTypes = []any{
 	(OutputScriptType)(0),                // 0: lnrpc.OutputScriptType
@@ -21856,620 +21949,623 @@ var file_lightning_proto_goTypes = []any{
 	(AddressType)(0),                     // 2: lnrpc.AddressType
 	(CommitmentType)(0),                  // 3: lnrpc.CommitmentType
 	(SpliceDirection)(0),                 // 4: lnrpc.SpliceDirection
-	(Initiator)(0),                       // 5: lnrpc.Initiator
-	(ResolutionType)(0),                  // 6: lnrpc.ResolutionType
-	(ResolutionOutcome)(0),               // 7: lnrpc.ResolutionOutcome
-	(GraphCacheStatus)(0),                // 8: lnrpc.GraphCacheStatus
-	(NodeMetricType)(0),                  // 9: lnrpc.NodeMetricType
-	(InvoiceHTLCState)(0),                // 10: lnrpc.InvoiceHTLCState
-	(PaymentFailureReason)(0),            // 11: lnrpc.PaymentFailureReason
-	(FeatureBit)(0),                      // 12: lnrpc.FeatureBit
-	(UpdateFailure)(0),                   // 13: lnrpc.UpdateFailure
-	(ChannelCloseSummary_ClosureType)(0), // 14: lnrpc.ChannelCloseSummary.ClosureType
-	(Peer_SyncType)(0),                   // 15: lnrpc.Peer.SyncType
-	(PeerEvent_EventType)(0),             // 16: lnrpc.PeerEvent.EventType
-	(PendingChannelsResponse_ForceClosedChannel_AnchorState)(0), // 17: lnrpc.PendingChannelsResponse.ForceClosedChannel.AnchorState
-	(ChannelEventUpdate_UpdateType)(0),                          // 18: lnrpc.ChannelEventUpdate.UpdateType
-	(Invoice_InvoiceState)(0),                                   // 19: lnrpc.Invoice.InvoiceState
-	(Payment_PaymentStatus)(0),                                  // 20: lnrpc.Payment.PaymentStatus
-	(HTLCAttempt_HTLCStatus)(0),                                 // 21: lnrpc.HTLCAttempt.HTLCStatus
-	(Failure_FailureCode)(0),                                    // 22: lnrpc.Failure.FailureCode
-	(*LookupHtlcResolutionRequest)(nil),                         // 23: lnrpc.LookupHtlcResolutionRequest
-	(*LookupHtlcResolutionResponse)(nil),                        // 24: lnrpc.LookupHtlcResolutionResponse
-	(*SubscribeCustomMessagesRequest)(nil),                      // 25: lnrpc.SubscribeCustomMessagesRequest
-	(*CustomMessage)(nil),                                       // 26: lnrpc.CustomMessage
-	(*SendCustomMessageRequest)(nil),                            // 27: lnrpc.SendCustomMessageRequest
-	(*SendCustomMessageResponse)(nil),                           // 28: lnrpc.SendCustomMessageResponse
-	(*SubscribeOnionMessagesRequest)(nil),                       // 29: lnrpc.SubscribeOnionMessagesRequest
-	(*OnionMessageUpdate)(nil),                                  // 30: lnrpc.OnionMessageUpdate
-	(*SendOnionMessageRequest)(nil),                             // 31: lnrpc.SendOnionMessageRequest
-	(*SendOnionMessageResponse)(nil),                            // 32: lnrpc.SendOnionMessageResponse
-	(*Utxo)(nil),                                                // 33: lnrpc.Utxo
-	(*OutputDetail)(nil),                                        // 34: lnrpc.OutputDetail
-	(*Transaction)(nil),                                         // 35: lnrpc.Transaction
-	(*GetTransactionsRequest)(nil),                              // 36: lnrpc.GetTransactionsRequest
-	(*TransactionDetails)(nil),                                  // 37: lnrpc.TransactionDetails
-	(*FeeLimit)(nil),                                            // 38: lnrpc.FeeLimit
-	(*ChannelAcceptRequest)(nil),                                // 39: lnrpc.ChannelAcceptRequest
-	(*ChannelAcceptResponse)(nil),                               // 40: lnrpc.ChannelAcceptResponse
-	(*ChannelPoint)(nil),                                        // 41: lnrpc.ChannelPoint
-	(*OutPoint)(nil),                                            // 42: lnrpc.OutPoint
-	(*PreviousOutPoint)(nil),                                    // 43: lnrpc.PreviousOutPoint
-	(*LightningAddress)(nil),                                    // 44: lnrpc.LightningAddress
-	(*EstimateFeeRequest)(nil),                                  // 45: lnrpc.EstimateFeeRequest
-	(*EstimateFeeResponse)(nil),                                 // 46: lnrpc.EstimateFeeResponse
-	(*SendManyRequest)(nil),                                     // 47: lnrpc.SendManyRequest
-	(*SendManyResponse)(nil),                                    // 48: lnrpc.SendManyResponse
-	(*SendCoinsRequest)(nil),                                    // 49: lnrpc.SendCoinsRequest
-	(*SendCoinsResponse)(nil),                                   // 50: lnrpc.SendCoinsResponse
-	(*ListUnspentRequest)(nil),                                  // 51: lnrpc.ListUnspentRequest
-	(*ListUnspentResponse)(nil),                                 // 52: lnrpc.ListUnspentResponse
-	(*NewAddressRequest)(nil),                                   // 53: lnrpc.NewAddressRequest
-	(*NewAddressResponse)(nil),                                  // 54: lnrpc.NewAddressResponse
-	(*SignMessageRequest)(nil),                                  // 55: lnrpc.SignMessageRequest
-	(*SignMessageResponse)(nil),                                 // 56: lnrpc.SignMessageResponse
-	(*VerifyMessageRequest)(nil),                                // 57: lnrpc.VerifyMessageRequest
-	(*VerifyMessageResponse)(nil),                               // 58: lnrpc.VerifyMessageResponse
-	(*ConnectPeerRequest)(nil),                                  // 59: lnrpc.ConnectPeerRequest
-	(*ConnectPeerResponse)(nil),                                 // 60: lnrpc.ConnectPeerResponse
-	(*DisconnectPeerRequest)(nil),                               // 61: lnrpc.DisconnectPeerRequest
-	(*DisconnectPeerResponse)(nil),                              // 62: lnrpc.DisconnectPeerResponse
-	(*HTLC)(nil),                                                // 63: lnrpc.HTLC
-	(*ChannelConstraints)(nil),                                  // 64: lnrpc.ChannelConstraints
-	(*Channel)(nil),                                             // 65: lnrpc.Channel
-	(*PendingSplice)(nil),                                       // 66: lnrpc.PendingSplice
-	(*LastSplice)(nil),                                          // 67: lnrpc.LastSplice
-	(*EstimateSpliceRequest)(nil),                               // 68: lnrpc.EstimateSpliceRequest
-	(*EstimateSpliceResponse)(nil),                              // 69: lnrpc.EstimateSpliceResponse
-	(*SpliceChannelRequest)(nil),                                // 70: lnrpc.SpliceChannelRequest
-	(*SpliceUpdate)(nil),                                        // 71: lnrpc.SpliceUpdate
-	(*ListChannelsRequest)(nil),                                 // 72: lnrpc.ListChannelsRequest
-	(*ListChannelsResponse)(nil),                                // 73: lnrpc.ListChannelsResponse
-	(*AliasMap)(nil),                                            // 74: lnrpc.AliasMap
-	(*ListAliasesRequest)(nil),                                  // 75: lnrpc.ListAliasesRequest
-	(*ListAliasesResponse)(nil),                                 // 76: lnrpc.ListAliasesResponse
-	(*ChannelCloseSummary)(nil),                                 // 77: lnrpc.ChannelCloseSummary
-	(*Resolution)(nil),                                          // 78: lnrpc.Resolution
-	(*ClosedChannelsRequest)(nil),                               // 79: lnrpc.ClosedChannelsRequest
-	(*ClosedChannelsResponse)(nil),                              // 80: lnrpc.ClosedChannelsResponse
-	(*Peer)(nil),                                                // 81: lnrpc.Peer
-	(*TimestampedError)(nil),                                    // 82: lnrpc.TimestampedError
-	(*ListPeersRequest)(nil),                                    // 83: lnrpc.ListPeersRequest
-	(*ListPeersResponse)(nil),                                   // 84: lnrpc.ListPeersResponse
-	(*PeerEventSubscription)(nil),                               // 85: lnrpc.PeerEventSubscription
-	(*PeerEvent)(nil),                                           // 86: lnrpc.PeerEvent
-	(*GetInfoRequest)(nil),                                      // 87: lnrpc.GetInfoRequest
-	(*GetInfoResponse)(nil),                                     // 88: lnrpc.GetInfoResponse
-	(*GetDebugInfoRequest)(nil),                                 // 89: lnrpc.GetDebugInfoRequest
-	(*GetDebugInfoResponse)(nil),                                // 90: lnrpc.GetDebugInfoResponse
-	(*GetRecoveryInfoRequest)(nil),                              // 91: lnrpc.GetRecoveryInfoRequest
-	(*GetRecoveryInfoResponse)(nil),                             // 92: lnrpc.GetRecoveryInfoResponse
-	(*Chain)(nil),                                               // 93: lnrpc.Chain
-	(*ChannelOpenUpdate)(nil),                                   // 94: lnrpc.ChannelOpenUpdate
-	(*CloseOutput)(nil),                                         // 95: lnrpc.CloseOutput
-	(*ChannelCloseUpdate)(nil),                                  // 96: lnrpc.ChannelCloseUpdate
-	(*CloseChannelRequest)(nil),                                 // 97: lnrpc.CloseChannelRequest
-	(*CloseStatusUpdate)(nil),                                   // 98: lnrpc.CloseStatusUpdate
-	(*PendingUpdate)(nil),                                       // 99: lnrpc.PendingUpdate
-	(*InstantUpdate)(nil),                                       // 100: lnrpc.InstantUpdate
-	(*ReadyForPsbtFunding)(nil),                                 // 101: lnrpc.ReadyForPsbtFunding
-	(*BatchOpenChannelRequest)(nil),                             // 102: lnrpc.BatchOpenChannelRequest
-	(*BatchOpenChannel)(nil),                                    // 103: lnrpc.BatchOpenChannel
-	(*BatchOpenChannelResponse)(nil),                            // 104: lnrpc.BatchOpenChannelResponse
-	(*OpenChannelRequest)(nil),                                  // 105: lnrpc.OpenChannelRequest
-	(*OpenStatusUpdate)(nil),                                    // 106: lnrpc.OpenStatusUpdate
-	(*KeyLocator)(nil),                                          // 107: lnrpc.KeyLocator
-	(*KeyDescriptor)(nil),                                       // 108: lnrpc.KeyDescriptor
-	(*ChanPointShim)(nil),                                       // 109: lnrpc.ChanPointShim
-	(*PsbtShim)(nil),                                            // 110: lnrpc.PsbtShim
-	(*FundingShim)(nil),                                         // 111: lnrpc.FundingShim
-	(*FundingShimCancel)(nil),                                   // 112: lnrpc.FundingShimCancel
-	(*FundingPsbtVerify)(nil),                                   // 113: lnrpc.FundingPsbtVerify
-	(*FundingPsbtFinalize)(nil),                                 // 114: lnrpc.FundingPsbtFinalize
-	(*FundingTransitionMsg)(nil),                                // 115: lnrpc.FundingTransitionMsg
-	(*FundingStateStepResp)(nil),                                // 116: lnrpc.FundingStateStepResp
-	(*PendingHTLC)(nil),                                         // 117: lnrpc.PendingHTLC
-	(*PendingChannelsRequest)(nil),                              // 118: lnrpc.PendingChannelsRequest
-	(*PendingChannelsResponse)(nil),                             // 119: lnrpc.PendingChannelsResponse
-	(*ChannelEventSubscription)(nil),                            // 120: lnrpc.ChannelEventSubscription
-	(*ChannelCommitUpdate)(nil),                                 // 121: lnrpc.ChannelCommitUpdate
-	(*ChannelEventUpdate)(nil),                                  // 122: lnrpc.ChannelEventUpdate
-	(*SpliceEvent)(nil),                                         // 123: lnrpc.SpliceEvent
-	(*WalletAccountBalance)(nil),                                // 124: lnrpc.WalletAccountBalance
-	(*WalletBalanceRequest)(nil),                                // 125: lnrpc.WalletBalanceRequest
-	(*WalletBalanceResponse)(nil),                               // 126: lnrpc.WalletBalanceResponse
-	(*Amount)(nil),                                              // 127: lnrpc.Amount
-	(*ChannelBalanceRequest)(nil),                               // 128: lnrpc.ChannelBalanceRequest
-	(*ChannelBalanceResponse)(nil),                              // 129: lnrpc.ChannelBalanceResponse
-	(*QueryRoutesRequest)(nil),                                  // 130: lnrpc.QueryRoutesRequest
-	(*NodePair)(nil),                                            // 131: lnrpc.NodePair
-	(*EdgeLocator)(nil),                                         // 132: lnrpc.EdgeLocator
-	(*QueryRoutesResponse)(nil),                                 // 133: lnrpc.QueryRoutesResponse
-	(*Hop)(nil),                                                 // 134: lnrpc.Hop
-	(*MPPRecord)(nil),                                           // 135: lnrpc.MPPRecord
-	(*AMPRecord)(nil),                                           // 136: lnrpc.AMPRecord
-	(*Route)(nil),                                               // 137: lnrpc.Route
-	(*NodeInfoRequest)(nil),                                     // 138: lnrpc.NodeInfoRequest
-	(*NodeInfo)(nil),                                            // 139: lnrpc.NodeInfo
-	(*LightningNode)(nil),                                       // 140: lnrpc.LightningNode
-	(*NodeAddress)(nil),                                         // 141: lnrpc.NodeAddress
-	(*RoutingPolicy)(nil),                                       // 142: lnrpc.RoutingPolicy
-	(*ChannelAuthProof)(nil),                                    // 143: lnrpc.ChannelAuthProof
-	(*ChannelEdge)(nil),                                         // 144: lnrpc.ChannelEdge
-	(*ChannelGraphRequest)(nil),                                 // 145: lnrpc.ChannelGraphRequest
-	(*ChannelGraph)(nil),                                        // 146: lnrpc.ChannelGraph
-	(*NodeMetricsRequest)(nil),                                  // 147: lnrpc.NodeMetricsRequest
-	(*NodeMetricsResponse)(nil),                                 // 148: lnrpc.NodeMetricsResponse
-	(*FloatMetric)(nil),                                         // 149: lnrpc.FloatMetric
-	(*ChanInfoRequest)(nil),                                     // 150: lnrpc.ChanInfoRequest
-	(*NetworkInfoRequest)(nil),                                  // 151: lnrpc.NetworkInfoRequest
-	(*NetworkInfo)(nil),                                         // 152: lnrpc.NetworkInfo
-	(*StopRequest)(nil),                                         // 153: lnrpc.StopRequest
-	(*StopResponse)(nil),                                        // 154: lnrpc.StopResponse
-	(*GraphTopologySubscription)(nil),                           // 155: lnrpc.GraphTopologySubscription
-	(*GraphTopologyUpdate)(nil),                                 // 156: lnrpc.GraphTopologyUpdate
-	(*NodeUpdate)(nil),                                          // 157: lnrpc.NodeUpdate
-	(*ChannelEdgeUpdate)(nil),                                   // 158: lnrpc.ChannelEdgeUpdate
-	(*ClosedChannelUpdate)(nil),                                 // 159: lnrpc.ClosedChannelUpdate
-	(*HopHint)(nil),                                             // 160: lnrpc.HopHint
-	(*SetID)(nil),                                               // 161: lnrpc.SetID
-	(*RouteHint)(nil),                                           // 162: lnrpc.RouteHint
-	(*BlindedPaymentPath)(nil),                                  // 163: lnrpc.BlindedPaymentPath
-	(*BlindedPath)(nil),                                         // 164: lnrpc.BlindedPath
-	(*BlindedHop)(nil),                                          // 165: lnrpc.BlindedHop
-	(*AMPInvoiceState)(nil),                                     // 166: lnrpc.AMPInvoiceState
-	(*Invoice)(nil),                                             // 167: lnrpc.Invoice
-	(*BlindedPathConfig)(nil),                                   // 168: lnrpc.BlindedPathConfig
-	(*InvoiceHTLC)(nil),                                         // 169: lnrpc.InvoiceHTLC
-	(*AMP)(nil),                                                 // 170: lnrpc.AMP
-	(*AddInvoiceResponse)(nil),                                  // 171: lnrpc.AddInvoiceResponse
-	(*PaymentHash)(nil),                                         // 172: lnrpc.PaymentHash
-	(*ListInvoiceRequest)(nil),                                  // 173: lnrpc.ListInvoiceRequest
-	(*ListInvoiceResponse)(nil),                                 // 174: lnrpc.ListInvoiceResponse
-	(*InvoiceSubscription)(nil),                                 // 175: lnrpc.InvoiceSubscription
-	(*DelCanceledInvoiceReq)(nil),                               // 176: lnrpc.DelCanceledInvoiceReq
-	(*DelCanceledInvoiceResp)(nil),                              // 177: lnrpc.DelCanceledInvoiceResp
-	(*Payment)(nil),                                             // 178: lnrpc.Payment
-	(*HTLCAttempt)(nil),                                         // 179: lnrpc.HTLCAttempt
-	(*ListPaymentsRequest)(nil),                                 // 180: lnrpc.ListPaymentsRequest
-	(*ListPaymentsResponse)(nil),                                // 181: lnrpc.ListPaymentsResponse
-	(*DeletePaymentRequest)(nil),                                // 182: lnrpc.DeletePaymentRequest
-	(*DeleteAllPaymentsRequest)(nil),                            // 183: lnrpc.DeleteAllPaymentsRequest
-	(*DeletePaymentResponse)(nil),                               // 184: lnrpc.DeletePaymentResponse
-	(*DeleteAllPaymentsResponse)(nil),                           // 185: lnrpc.DeleteAllPaymentsResponse
-	(*AbandonChannelRequest)(nil),                               // 186: lnrpc.AbandonChannelRequest
-	(*AbandonChannelResponse)(nil),                              // 187: lnrpc.AbandonChannelResponse
-	(*DebugLevelRequest)(nil),                                   // 188: lnrpc.DebugLevelRequest
-	(*DebugLevelResponse)(nil),                                  // 189: lnrpc.DebugLevelResponse
-	(*PayReqString)(nil),                                        // 190: lnrpc.PayReqString
-	(*PayReq)(nil),                                              // 191: lnrpc.PayReq
-	(*Feature)(nil),                                             // 192: lnrpc.Feature
-	(*FeeReportRequest)(nil),                                    // 193: lnrpc.FeeReportRequest
-	(*ChannelFeeReport)(nil),                                    // 194: lnrpc.ChannelFeeReport
-	(*FeeReportResponse)(nil),                                   // 195: lnrpc.FeeReportResponse
-	(*InboundFee)(nil),                                          // 196: lnrpc.InboundFee
-	(*PolicyUpdateRequest)(nil),                                 // 197: lnrpc.PolicyUpdateRequest
-	(*FailedUpdate)(nil),                                        // 198: lnrpc.FailedUpdate
-	(*PolicyUpdateResponse)(nil),                                // 199: lnrpc.PolicyUpdateResponse
-	(*ForwardingHistoryRequest)(nil),                            // 200: lnrpc.ForwardingHistoryRequest
-	(*ForwardingEvent)(nil),                                     // 201: lnrpc.ForwardingEvent
-	(*ForwardingHistoryResponse)(nil),                           // 202: lnrpc.ForwardingHistoryResponse
-	(*ExportChannelBackupRequest)(nil),                          // 203: lnrpc.ExportChannelBackupRequest
-	(*ChannelBackup)(nil),                                       // 204: lnrpc.ChannelBackup
-	(*MultiChanBackup)(nil),                                     // 205: lnrpc.MultiChanBackup
-	(*ChanBackupExportRequest)(nil),                             // 206: lnrpc.ChanBackupExportRequest
-	(*ChanBackupSnapshot)(nil),                                  // 207: lnrpc.ChanBackupSnapshot
-	(*ChannelBackups)(nil),                                      // 208: lnrpc.ChannelBackups
-	(*RestoreChanBackupRequest)(nil),                            // 209: lnrpc.RestoreChanBackupRequest
-	(*RestoreBackupResponse)(nil),                               // 210: lnrpc.RestoreBackupResponse
-	(*ChannelBackupSubscription)(nil),                           // 211: lnrpc.ChannelBackupSubscription
-	(*VerifyChanBackupResponse)(nil),                            // 212: lnrpc.VerifyChanBackupResponse
-	(*MacaroonPermission)(nil),                                  // 213: lnrpc.MacaroonPermission
-	(*BakeMacaroonRequest)(nil),                                 // 214: lnrpc.BakeMacaroonRequest
-	(*BakeMacaroonResponse)(nil),                                // 215: lnrpc.BakeMacaroonResponse
-	(*ListMacaroonIDsRequest)(nil),                              // 216: lnrpc.ListMacaroonIDsRequest
-	(*ListMacaroonIDsResponse)(nil),                             // 217: lnrpc.ListMacaroonIDsResponse
-	(*DeleteMacaroonIDRequest)(nil),                             // 218: lnrpc.DeleteMacaroonIDRequest
-	(*DeleteMacaroonIDResponse)(nil),                            // 219: lnrpc.DeleteMacaroonIDResponse
-	(*MacaroonPermissionList)(nil),                              // 220: lnrpc.MacaroonPermissionList
-	(*ListPermissionsRequest)(nil),                              // 221: lnrpc.ListPermissionsRequest
-	(*ListPermissionsResponse)(nil),                             // 222: lnrpc.ListPermissionsResponse
-	(*Failure)(nil),                                             // 223: lnrpc.Failure
-	(*ChannelUpdate)(nil),                                       // 224: lnrpc.ChannelUpdate
-	(*MacaroonId)(nil),                                          // 225: lnrpc.MacaroonId
-	(*Op)(nil),                                                  // 226: lnrpc.Op
-	(*CheckMacPermRequest)(nil),                                 // 227: lnrpc.CheckMacPermRequest
-	(*CheckMacPermResponse)(nil),                                // 228: lnrpc.CheckMacPermResponse
-	(*RPCMiddlewareRequest)(nil),                                // 229: lnrpc.RPCMiddlewareRequest
-	(*MetadataValues)(nil),                                      // 230: lnrpc.MetadataValues
-	(*StreamAuth)(nil),                                          // 231: lnrpc.StreamAuth
-	(*RPCMessage)(nil),                                          // 232: lnrpc.RPCMessage
-	(*RPCMiddlewareResponse)(nil),                               // 233: lnrpc.RPCMiddlewareResponse
-	(*MiddlewareRegistration)(nil),                              // 234: lnrpc.MiddlewareRegistration
-	(*InterceptFeedback)(nil),                                   // 235: lnrpc.InterceptFeedback
-	nil,                                                         // 236: lnrpc.OnionMessageUpdate.CustomRecordsEntry
-	nil,                                                         // 237: lnrpc.EstimateFeeRequest.AddrToAmountEntry
-	nil,                                                         // 238: lnrpc.SendManyRequest.AddrToAmountEntry
-	nil,                                                         // 239: lnrpc.Peer.FeaturesEntry
-	nil,                                                         // 240: lnrpc.GetInfoResponse.FeaturesEntry
-	nil,                                                         // 241: lnrpc.GetDebugInfoResponse.ConfigEntry
-	(*PendingChannelsResponse_PendingChannel)(nil),              // 242: lnrpc.PendingChannelsResponse.PendingChannel
-	(*PendingChannelsResponse_PendingOpenChannel)(nil),          // 243: lnrpc.PendingChannelsResponse.PendingOpenChannel
-	(*PendingChannelsResponse_WaitingCloseChannel)(nil),         // 244: lnrpc.PendingChannelsResponse.WaitingCloseChannel
-	(*PendingChannelsResponse_Commitments)(nil),                 // 245: lnrpc.PendingChannelsResponse.Commitments
-	(*PendingChannelsResponse_ClosedChannel)(nil),               // 246: lnrpc.PendingChannelsResponse.ClosedChannel
-	(*PendingChannelsResponse_ForceClosedChannel)(nil),          // 247: lnrpc.PendingChannelsResponse.ForceClosedChannel
-	nil, // 248: lnrpc.WalletBalanceResponse.AccountBalanceEntry
-	nil, // 249: lnrpc.QueryRoutesRequest.DestCustomRecordsEntry
-	nil, // 250: lnrpc.Hop.CustomRecordsEntry
-	nil, // 251: lnrpc.LightningNode.FeaturesEntry
-	nil, // 252: lnrpc.LightningNode.CustomRecordsEntry
-	nil, // 253: lnrpc.RoutingPolicy.CustomRecordsEntry
-	nil, // 254: lnrpc.ChannelEdge.CustomRecordsEntry
-	nil, // 255: lnrpc.NodeMetricsResponse.BetweennessCentralityEntry
-	nil, // 256: lnrpc.NodeUpdate.FeaturesEntry
-	nil, // 257: lnrpc.Invoice.FeaturesEntry
-	nil, // 258: lnrpc.Invoice.AmpInvoiceStateEntry
-	nil, // 259: lnrpc.InvoiceHTLC.CustomRecordsEntry
-	nil, // 260: lnrpc.Payment.FirstHopCustomRecordsEntry
-	nil, // 261: lnrpc.PayReq.FeaturesEntry
-	nil, // 262: lnrpc.ListPermissionsResponse.MethodPermissionsEntry
-	nil, // 263: lnrpc.RPCMiddlewareRequest.MetadataPairsEntry
+	(SpliceChangeType)(0),                // 5: lnrpc.SpliceChangeType
+	(Initiator)(0),                       // 6: lnrpc.Initiator
+	(ResolutionType)(0),                  // 7: lnrpc.ResolutionType
+	(ResolutionOutcome)(0),               // 8: lnrpc.ResolutionOutcome
+	(GraphCacheStatus)(0),                // 9: lnrpc.GraphCacheStatus
+	(NodeMetricType)(0),                  // 10: lnrpc.NodeMetricType
+	(InvoiceHTLCState)(0),                // 11: lnrpc.InvoiceHTLCState
+	(PaymentFailureReason)(0),            // 12: lnrpc.PaymentFailureReason
+	(FeatureBit)(0),                      // 13: lnrpc.FeatureBit
+	(UpdateFailure)(0),                   // 14: lnrpc.UpdateFailure
+	(ChannelCloseSummary_ClosureType)(0), // 15: lnrpc.ChannelCloseSummary.ClosureType
+	(Peer_SyncType)(0),                   // 16: lnrpc.Peer.SyncType
+	(PeerEvent_EventType)(0),             // 17: lnrpc.PeerEvent.EventType
+	(PendingChannelsResponse_ForceClosedChannel_AnchorState)(0), // 18: lnrpc.PendingChannelsResponse.ForceClosedChannel.AnchorState
+	(ChannelEventUpdate_UpdateType)(0),                          // 19: lnrpc.ChannelEventUpdate.UpdateType
+	(Invoice_InvoiceState)(0),                                   // 20: lnrpc.Invoice.InvoiceState
+	(Payment_PaymentStatus)(0),                                  // 21: lnrpc.Payment.PaymentStatus
+	(HTLCAttempt_HTLCStatus)(0),                                 // 22: lnrpc.HTLCAttempt.HTLCStatus
+	(Failure_FailureCode)(0),                                    // 23: lnrpc.Failure.FailureCode
+	(*LookupHtlcResolutionRequest)(nil),                         // 24: lnrpc.LookupHtlcResolutionRequest
+	(*LookupHtlcResolutionResponse)(nil),                        // 25: lnrpc.LookupHtlcResolutionResponse
+	(*SubscribeCustomMessagesRequest)(nil),                      // 26: lnrpc.SubscribeCustomMessagesRequest
+	(*CustomMessage)(nil),                                       // 27: lnrpc.CustomMessage
+	(*SendCustomMessageRequest)(nil),                            // 28: lnrpc.SendCustomMessageRequest
+	(*SendCustomMessageResponse)(nil),                           // 29: lnrpc.SendCustomMessageResponse
+	(*SubscribeOnionMessagesRequest)(nil),                       // 30: lnrpc.SubscribeOnionMessagesRequest
+	(*OnionMessageUpdate)(nil),                                  // 31: lnrpc.OnionMessageUpdate
+	(*SendOnionMessageRequest)(nil),                             // 32: lnrpc.SendOnionMessageRequest
+	(*SendOnionMessageResponse)(nil),                            // 33: lnrpc.SendOnionMessageResponse
+	(*Utxo)(nil),                                                // 34: lnrpc.Utxo
+	(*OutputDetail)(nil),                                        // 35: lnrpc.OutputDetail
+	(*Transaction)(nil),                                         // 36: lnrpc.Transaction
+	(*GetTransactionsRequest)(nil),                              // 37: lnrpc.GetTransactionsRequest
+	(*TransactionDetails)(nil),                                  // 38: lnrpc.TransactionDetails
+	(*FeeLimit)(nil),                                            // 39: lnrpc.FeeLimit
+	(*ChannelAcceptRequest)(nil),                                // 40: lnrpc.ChannelAcceptRequest
+	(*ChannelAcceptResponse)(nil),                               // 41: lnrpc.ChannelAcceptResponse
+	(*ChannelPoint)(nil),                                        // 42: lnrpc.ChannelPoint
+	(*OutPoint)(nil),                                            // 43: lnrpc.OutPoint
+	(*PreviousOutPoint)(nil),                                    // 44: lnrpc.PreviousOutPoint
+	(*LightningAddress)(nil),                                    // 45: lnrpc.LightningAddress
+	(*EstimateFeeRequest)(nil),                                  // 46: lnrpc.EstimateFeeRequest
+	(*EstimateFeeResponse)(nil),                                 // 47: lnrpc.EstimateFeeResponse
+	(*SendManyRequest)(nil),                                     // 48: lnrpc.SendManyRequest
+	(*SendManyResponse)(nil),                                    // 49: lnrpc.SendManyResponse
+	(*SendCoinsRequest)(nil),                                    // 50: lnrpc.SendCoinsRequest
+	(*SendCoinsResponse)(nil),                                   // 51: lnrpc.SendCoinsResponse
+	(*ListUnspentRequest)(nil),                                  // 52: lnrpc.ListUnspentRequest
+	(*ListUnspentResponse)(nil),                                 // 53: lnrpc.ListUnspentResponse
+	(*NewAddressRequest)(nil),                                   // 54: lnrpc.NewAddressRequest
+	(*NewAddressResponse)(nil),                                  // 55: lnrpc.NewAddressResponse
+	(*SignMessageRequest)(nil),                                  // 56: lnrpc.SignMessageRequest
+	(*SignMessageResponse)(nil),                                 // 57: lnrpc.SignMessageResponse
+	(*VerifyMessageRequest)(nil),                                // 58: lnrpc.VerifyMessageRequest
+	(*VerifyMessageResponse)(nil),                               // 59: lnrpc.VerifyMessageResponse
+	(*ConnectPeerRequest)(nil),                                  // 60: lnrpc.ConnectPeerRequest
+	(*ConnectPeerResponse)(nil),                                 // 61: lnrpc.ConnectPeerResponse
+	(*DisconnectPeerRequest)(nil),                               // 62: lnrpc.DisconnectPeerRequest
+	(*DisconnectPeerResponse)(nil),                              // 63: lnrpc.DisconnectPeerResponse
+	(*HTLC)(nil),                                                // 64: lnrpc.HTLC
+	(*ChannelConstraints)(nil),                                  // 65: lnrpc.ChannelConstraints
+	(*Channel)(nil),                                             // 66: lnrpc.Channel
+	(*PendingSplice)(nil),                                       // 67: lnrpc.PendingSplice
+	(*LastSplice)(nil),                                          // 68: lnrpc.LastSplice
+	(*EstimateSpliceRequest)(nil),                               // 69: lnrpc.EstimateSpliceRequest
+	(*EstimateSpliceResponse)(nil),                              // 70: lnrpc.EstimateSpliceResponse
+	(*SpliceChannelRequest)(nil),                                // 71: lnrpc.SpliceChannelRequest
+	(*SpliceUpdate)(nil),                                        // 72: lnrpc.SpliceUpdate
+	(*ListChannelsRequest)(nil),                                 // 73: lnrpc.ListChannelsRequest
+	(*ListChannelsResponse)(nil),                                // 74: lnrpc.ListChannelsResponse
+	(*AliasMap)(nil),                                            // 75: lnrpc.AliasMap
+	(*ListAliasesRequest)(nil),                                  // 76: lnrpc.ListAliasesRequest
+	(*ListAliasesResponse)(nil),                                 // 77: lnrpc.ListAliasesResponse
+	(*ChannelCloseSummary)(nil),                                 // 78: lnrpc.ChannelCloseSummary
+	(*Resolution)(nil),                                          // 79: lnrpc.Resolution
+	(*ClosedChannelsRequest)(nil),                               // 80: lnrpc.ClosedChannelsRequest
+	(*ClosedChannelsResponse)(nil),                              // 81: lnrpc.ClosedChannelsResponse
+	(*Peer)(nil),                                                // 82: lnrpc.Peer
+	(*TimestampedError)(nil),                                    // 83: lnrpc.TimestampedError
+	(*ListPeersRequest)(nil),                                    // 84: lnrpc.ListPeersRequest
+	(*ListPeersResponse)(nil),                                   // 85: lnrpc.ListPeersResponse
+	(*PeerEventSubscription)(nil),                               // 86: lnrpc.PeerEventSubscription
+	(*PeerEvent)(nil),                                           // 87: lnrpc.PeerEvent
+	(*GetInfoRequest)(nil),                                      // 88: lnrpc.GetInfoRequest
+	(*GetInfoResponse)(nil),                                     // 89: lnrpc.GetInfoResponse
+	(*GetDebugInfoRequest)(nil),                                 // 90: lnrpc.GetDebugInfoRequest
+	(*GetDebugInfoResponse)(nil),                                // 91: lnrpc.GetDebugInfoResponse
+	(*GetRecoveryInfoRequest)(nil),                              // 92: lnrpc.GetRecoveryInfoRequest
+	(*GetRecoveryInfoResponse)(nil),                             // 93: lnrpc.GetRecoveryInfoResponse
+	(*Chain)(nil),                                               // 94: lnrpc.Chain
+	(*ChannelOpenUpdate)(nil),                                   // 95: lnrpc.ChannelOpenUpdate
+	(*CloseOutput)(nil),                                         // 96: lnrpc.CloseOutput
+	(*ChannelCloseUpdate)(nil),                                  // 97: lnrpc.ChannelCloseUpdate
+	(*CloseChannelRequest)(nil),                                 // 98: lnrpc.CloseChannelRequest
+	(*CloseStatusUpdate)(nil),                                   // 99: lnrpc.CloseStatusUpdate
+	(*PendingUpdate)(nil),                                       // 100: lnrpc.PendingUpdate
+	(*InstantUpdate)(nil),                                       // 101: lnrpc.InstantUpdate
+	(*ReadyForPsbtFunding)(nil),                                 // 102: lnrpc.ReadyForPsbtFunding
+	(*BatchOpenChannelRequest)(nil),                             // 103: lnrpc.BatchOpenChannelRequest
+	(*BatchOpenChannel)(nil),                                    // 104: lnrpc.BatchOpenChannel
+	(*BatchOpenChannelResponse)(nil),                            // 105: lnrpc.BatchOpenChannelResponse
+	(*OpenChannelRequest)(nil),                                  // 106: lnrpc.OpenChannelRequest
+	(*OpenStatusUpdate)(nil),                                    // 107: lnrpc.OpenStatusUpdate
+	(*KeyLocator)(nil),                                          // 108: lnrpc.KeyLocator
+	(*KeyDescriptor)(nil),                                       // 109: lnrpc.KeyDescriptor
+	(*ChanPointShim)(nil),                                       // 110: lnrpc.ChanPointShim
+	(*PsbtShim)(nil),                                            // 111: lnrpc.PsbtShim
+	(*FundingShim)(nil),                                         // 112: lnrpc.FundingShim
+	(*FundingShimCancel)(nil),                                   // 113: lnrpc.FundingShimCancel
+	(*FundingPsbtVerify)(nil),                                   // 114: lnrpc.FundingPsbtVerify
+	(*FundingPsbtFinalize)(nil),                                 // 115: lnrpc.FundingPsbtFinalize
+	(*FundingTransitionMsg)(nil),                                // 116: lnrpc.FundingTransitionMsg
+	(*FundingStateStepResp)(nil),                                // 117: lnrpc.FundingStateStepResp
+	(*PendingHTLC)(nil),                                         // 118: lnrpc.PendingHTLC
+	(*PendingChannelsRequest)(nil),                              // 119: lnrpc.PendingChannelsRequest
+	(*PendingChannelsResponse)(nil),                             // 120: lnrpc.PendingChannelsResponse
+	(*ChannelEventSubscription)(nil),                            // 121: lnrpc.ChannelEventSubscription
+	(*ChannelCommitUpdate)(nil),                                 // 122: lnrpc.ChannelCommitUpdate
+	(*ChannelEventUpdate)(nil),                                  // 123: lnrpc.ChannelEventUpdate
+	(*SpliceEvent)(nil),                                         // 124: lnrpc.SpliceEvent
+	(*WalletAccountBalance)(nil),                                // 125: lnrpc.WalletAccountBalance
+	(*WalletBalanceRequest)(nil),                                // 126: lnrpc.WalletBalanceRequest
+	(*WalletBalanceResponse)(nil),                               // 127: lnrpc.WalletBalanceResponse
+	(*Amount)(nil),                                              // 128: lnrpc.Amount
+	(*ChannelBalanceRequest)(nil),                               // 129: lnrpc.ChannelBalanceRequest
+	(*ChannelBalanceResponse)(nil),                              // 130: lnrpc.ChannelBalanceResponse
+	(*QueryRoutesRequest)(nil),                                  // 131: lnrpc.QueryRoutesRequest
+	(*NodePair)(nil),                                            // 132: lnrpc.NodePair
+	(*EdgeLocator)(nil),                                         // 133: lnrpc.EdgeLocator
+	(*QueryRoutesResponse)(nil),                                 // 134: lnrpc.QueryRoutesResponse
+	(*Hop)(nil),                                                 // 135: lnrpc.Hop
+	(*MPPRecord)(nil),                                           // 136: lnrpc.MPPRecord
+	(*AMPRecord)(nil),                                           // 137: lnrpc.AMPRecord
+	(*Route)(nil),                                               // 138: lnrpc.Route
+	(*NodeInfoRequest)(nil),                                     // 139: lnrpc.NodeInfoRequest
+	(*NodeInfo)(nil),                                            // 140: lnrpc.NodeInfo
+	(*LightningNode)(nil),                                       // 141: lnrpc.LightningNode
+	(*NodeAddress)(nil),                                         // 142: lnrpc.NodeAddress
+	(*RoutingPolicy)(nil),                                       // 143: lnrpc.RoutingPolicy
+	(*ChannelAuthProof)(nil),                                    // 144: lnrpc.ChannelAuthProof
+	(*ChannelEdge)(nil),                                         // 145: lnrpc.ChannelEdge
+	(*ChannelGraphRequest)(nil),                                 // 146: lnrpc.ChannelGraphRequest
+	(*ChannelGraph)(nil),                                        // 147: lnrpc.ChannelGraph
+	(*NodeMetricsRequest)(nil),                                  // 148: lnrpc.NodeMetricsRequest
+	(*NodeMetricsResponse)(nil),                                 // 149: lnrpc.NodeMetricsResponse
+	(*FloatMetric)(nil),                                         // 150: lnrpc.FloatMetric
+	(*ChanInfoRequest)(nil),                                     // 151: lnrpc.ChanInfoRequest
+	(*NetworkInfoRequest)(nil),                                  // 152: lnrpc.NetworkInfoRequest
+	(*NetworkInfo)(nil),                                         // 153: lnrpc.NetworkInfo
+	(*StopRequest)(nil),                                         // 154: lnrpc.StopRequest
+	(*StopResponse)(nil),                                        // 155: lnrpc.StopResponse
+	(*GraphTopologySubscription)(nil),                           // 156: lnrpc.GraphTopologySubscription
+	(*GraphTopologyUpdate)(nil),                                 // 157: lnrpc.GraphTopologyUpdate
+	(*NodeUpdate)(nil),                                          // 158: lnrpc.NodeUpdate
+	(*ChannelEdgeUpdate)(nil),                                   // 159: lnrpc.ChannelEdgeUpdate
+	(*ClosedChannelUpdate)(nil),                                 // 160: lnrpc.ClosedChannelUpdate
+	(*HopHint)(nil),                                             // 161: lnrpc.HopHint
+	(*SetID)(nil),                                               // 162: lnrpc.SetID
+	(*RouteHint)(nil),                                           // 163: lnrpc.RouteHint
+	(*BlindedPaymentPath)(nil),                                  // 164: lnrpc.BlindedPaymentPath
+	(*BlindedPath)(nil),                                         // 165: lnrpc.BlindedPath
+	(*BlindedHop)(nil),                                          // 166: lnrpc.BlindedHop
+	(*AMPInvoiceState)(nil),                                     // 167: lnrpc.AMPInvoiceState
+	(*Invoice)(nil),                                             // 168: lnrpc.Invoice
+	(*BlindedPathConfig)(nil),                                   // 169: lnrpc.BlindedPathConfig
+	(*InvoiceHTLC)(nil),                                         // 170: lnrpc.InvoiceHTLC
+	(*AMP)(nil),                                                 // 171: lnrpc.AMP
+	(*AddInvoiceResponse)(nil),                                  // 172: lnrpc.AddInvoiceResponse
+	(*PaymentHash)(nil),                                         // 173: lnrpc.PaymentHash
+	(*ListInvoiceRequest)(nil),                                  // 174: lnrpc.ListInvoiceRequest
+	(*ListInvoiceResponse)(nil),                                 // 175: lnrpc.ListInvoiceResponse
+	(*InvoiceSubscription)(nil),                                 // 176: lnrpc.InvoiceSubscription
+	(*DelCanceledInvoiceReq)(nil),                               // 177: lnrpc.DelCanceledInvoiceReq
+	(*DelCanceledInvoiceResp)(nil),                              // 178: lnrpc.DelCanceledInvoiceResp
+	(*Payment)(nil),                                             // 179: lnrpc.Payment
+	(*HTLCAttempt)(nil),                                         // 180: lnrpc.HTLCAttempt
+	(*ListPaymentsRequest)(nil),                                 // 181: lnrpc.ListPaymentsRequest
+	(*ListPaymentsResponse)(nil),                                // 182: lnrpc.ListPaymentsResponse
+	(*DeletePaymentRequest)(nil),                                // 183: lnrpc.DeletePaymentRequest
+	(*DeleteAllPaymentsRequest)(nil),                            // 184: lnrpc.DeleteAllPaymentsRequest
+	(*DeletePaymentResponse)(nil),                               // 185: lnrpc.DeletePaymentResponse
+	(*DeleteAllPaymentsResponse)(nil),                           // 186: lnrpc.DeleteAllPaymentsResponse
+	(*AbandonChannelRequest)(nil),                               // 187: lnrpc.AbandonChannelRequest
+	(*AbandonChannelResponse)(nil),                              // 188: lnrpc.AbandonChannelResponse
+	(*DebugLevelRequest)(nil),                                   // 189: lnrpc.DebugLevelRequest
+	(*DebugLevelResponse)(nil),                                  // 190: lnrpc.DebugLevelResponse
+	(*PayReqString)(nil),                                        // 191: lnrpc.PayReqString
+	(*PayReq)(nil),                                              // 192: lnrpc.PayReq
+	(*Feature)(nil),                                             // 193: lnrpc.Feature
+	(*FeeReportRequest)(nil),                                    // 194: lnrpc.FeeReportRequest
+	(*ChannelFeeReport)(nil),                                    // 195: lnrpc.ChannelFeeReport
+	(*FeeReportResponse)(nil),                                   // 196: lnrpc.FeeReportResponse
+	(*InboundFee)(nil),                                          // 197: lnrpc.InboundFee
+	(*PolicyUpdateRequest)(nil),                                 // 198: lnrpc.PolicyUpdateRequest
+	(*FailedUpdate)(nil),                                        // 199: lnrpc.FailedUpdate
+	(*PolicyUpdateResponse)(nil),                                // 200: lnrpc.PolicyUpdateResponse
+	(*ForwardingHistoryRequest)(nil),                            // 201: lnrpc.ForwardingHistoryRequest
+	(*ForwardingEvent)(nil),                                     // 202: lnrpc.ForwardingEvent
+	(*ForwardingHistoryResponse)(nil),                           // 203: lnrpc.ForwardingHistoryResponse
+	(*ExportChannelBackupRequest)(nil),                          // 204: lnrpc.ExportChannelBackupRequest
+	(*ChannelBackup)(nil),                                       // 205: lnrpc.ChannelBackup
+	(*MultiChanBackup)(nil),                                     // 206: lnrpc.MultiChanBackup
+	(*ChanBackupExportRequest)(nil),                             // 207: lnrpc.ChanBackupExportRequest
+	(*ChanBackupSnapshot)(nil),                                  // 208: lnrpc.ChanBackupSnapshot
+	(*ChannelBackups)(nil),                                      // 209: lnrpc.ChannelBackups
+	(*RestoreChanBackupRequest)(nil),                            // 210: lnrpc.RestoreChanBackupRequest
+	(*RestoreBackupResponse)(nil),                               // 211: lnrpc.RestoreBackupResponse
+	(*ChannelBackupSubscription)(nil),                           // 212: lnrpc.ChannelBackupSubscription
+	(*VerifyChanBackupResponse)(nil),                            // 213: lnrpc.VerifyChanBackupResponse
+	(*MacaroonPermission)(nil),                                  // 214: lnrpc.MacaroonPermission
+	(*BakeMacaroonRequest)(nil),                                 // 215: lnrpc.BakeMacaroonRequest
+	(*BakeMacaroonResponse)(nil),                                // 216: lnrpc.BakeMacaroonResponse
+	(*ListMacaroonIDsRequest)(nil),                              // 217: lnrpc.ListMacaroonIDsRequest
+	(*ListMacaroonIDsResponse)(nil),                             // 218: lnrpc.ListMacaroonIDsResponse
+	(*DeleteMacaroonIDRequest)(nil),                             // 219: lnrpc.DeleteMacaroonIDRequest
+	(*DeleteMacaroonIDResponse)(nil),                            // 220: lnrpc.DeleteMacaroonIDResponse
+	(*MacaroonPermissionList)(nil),                              // 221: lnrpc.MacaroonPermissionList
+	(*ListPermissionsRequest)(nil),                              // 222: lnrpc.ListPermissionsRequest
+	(*ListPermissionsResponse)(nil),                             // 223: lnrpc.ListPermissionsResponse
+	(*Failure)(nil),                                             // 224: lnrpc.Failure
+	(*ChannelUpdate)(nil),                                       // 225: lnrpc.ChannelUpdate
+	(*MacaroonId)(nil),                                          // 226: lnrpc.MacaroonId
+	(*Op)(nil),                                                  // 227: lnrpc.Op
+	(*CheckMacPermRequest)(nil),                                 // 228: lnrpc.CheckMacPermRequest
+	(*CheckMacPermResponse)(nil),                                // 229: lnrpc.CheckMacPermResponse
+	(*RPCMiddlewareRequest)(nil),                                // 230: lnrpc.RPCMiddlewareRequest
+	(*MetadataValues)(nil),                                      // 231: lnrpc.MetadataValues
+	(*StreamAuth)(nil),                                          // 232: lnrpc.StreamAuth
+	(*RPCMessage)(nil),                                          // 233: lnrpc.RPCMessage
+	(*RPCMiddlewareResponse)(nil),                               // 234: lnrpc.RPCMiddlewareResponse
+	(*MiddlewareRegistration)(nil),                              // 235: lnrpc.MiddlewareRegistration
+	(*InterceptFeedback)(nil),                                   // 236: lnrpc.InterceptFeedback
+	nil,                                                         // 237: lnrpc.OnionMessageUpdate.CustomRecordsEntry
+	nil,                                                         // 238: lnrpc.EstimateFeeRequest.AddrToAmountEntry
+	nil,                                                         // 239: lnrpc.SendManyRequest.AddrToAmountEntry
+	nil,                                                         // 240: lnrpc.Peer.FeaturesEntry
+	nil,                                                         // 241: lnrpc.GetInfoResponse.FeaturesEntry
+	nil,                                                         // 242: lnrpc.GetDebugInfoResponse.ConfigEntry
+	(*PendingChannelsResponse_PendingChannel)(nil),              // 243: lnrpc.PendingChannelsResponse.PendingChannel
+	(*PendingChannelsResponse_PendingOpenChannel)(nil),          // 244: lnrpc.PendingChannelsResponse.PendingOpenChannel
+	(*PendingChannelsResponse_WaitingCloseChannel)(nil),         // 245: lnrpc.PendingChannelsResponse.WaitingCloseChannel
+	(*PendingChannelsResponse_Commitments)(nil),                 // 246: lnrpc.PendingChannelsResponse.Commitments
+	(*PendingChannelsResponse_ClosedChannel)(nil),               // 247: lnrpc.PendingChannelsResponse.ClosedChannel
+	(*PendingChannelsResponse_ForceClosedChannel)(nil),          // 248: lnrpc.PendingChannelsResponse.ForceClosedChannel
+	nil, // 249: lnrpc.WalletBalanceResponse.AccountBalanceEntry
+	nil, // 250: lnrpc.QueryRoutesRequest.DestCustomRecordsEntry
+	nil, // 251: lnrpc.Hop.CustomRecordsEntry
+	nil, // 252: lnrpc.LightningNode.FeaturesEntry
+	nil, // 253: lnrpc.LightningNode.CustomRecordsEntry
+	nil, // 254: lnrpc.RoutingPolicy.CustomRecordsEntry
+	nil, // 255: lnrpc.ChannelEdge.CustomRecordsEntry
+	nil, // 256: lnrpc.NodeMetricsResponse.BetweennessCentralityEntry
+	nil, // 257: lnrpc.NodeUpdate.FeaturesEntry
+	nil, // 258: lnrpc.Invoice.FeaturesEntry
+	nil, // 259: lnrpc.Invoice.AmpInvoiceStateEntry
+	nil, // 260: lnrpc.InvoiceHTLC.CustomRecordsEntry
+	nil, // 261: lnrpc.Payment.FirstHopCustomRecordsEntry
+	nil, // 262: lnrpc.PayReq.FeaturesEntry
+	nil, // 263: lnrpc.ListPermissionsResponse.MethodPermissionsEntry
+	nil, // 264: lnrpc.RPCMiddlewareRequest.MetadataPairsEntry
 }
 var file_lightning_proto_depIdxs = []int32{
-	164, // 0: lnrpc.OnionMessageUpdate.reply_path:type_name -> lnrpc.BlindedPath
-	236, // 1: lnrpc.OnionMessageUpdate.custom_records:type_name -> lnrpc.OnionMessageUpdate.CustomRecordsEntry
+	165, // 0: lnrpc.OnionMessageUpdate.reply_path:type_name -> lnrpc.BlindedPath
+	237, // 1: lnrpc.OnionMessageUpdate.custom_records:type_name -> lnrpc.OnionMessageUpdate.CustomRecordsEntry
 	2,   // 2: lnrpc.Utxo.address_type:type_name -> lnrpc.AddressType
-	42,  // 3: lnrpc.Utxo.outpoint:type_name -> lnrpc.OutPoint
+	43,  // 3: lnrpc.Utxo.outpoint:type_name -> lnrpc.OutPoint
 	0,   // 4: lnrpc.OutputDetail.output_type:type_name -> lnrpc.OutputScriptType
-	34,  // 5: lnrpc.Transaction.output_details:type_name -> lnrpc.OutputDetail
-	43,  // 6: lnrpc.Transaction.previous_outpoints:type_name -> lnrpc.PreviousOutPoint
-	35,  // 7: lnrpc.TransactionDetails.transactions:type_name -> lnrpc.Transaction
+	35,  // 5: lnrpc.Transaction.output_details:type_name -> lnrpc.OutputDetail
+	44,  // 6: lnrpc.Transaction.previous_outpoints:type_name -> lnrpc.PreviousOutPoint
+	36,  // 7: lnrpc.TransactionDetails.transactions:type_name -> lnrpc.Transaction
 	3,   // 8: lnrpc.ChannelAcceptRequest.commitment_type:type_name -> lnrpc.CommitmentType
-	237, // 9: lnrpc.EstimateFeeRequest.AddrToAmount:type_name -> lnrpc.EstimateFeeRequest.AddrToAmountEntry
+	238, // 9: lnrpc.EstimateFeeRequest.AddrToAmount:type_name -> lnrpc.EstimateFeeRequest.AddrToAmountEntry
 	1,   // 10: lnrpc.EstimateFeeRequest.coin_selection_strategy:type_name -> lnrpc.CoinSelectionStrategy
-	42,  // 11: lnrpc.EstimateFeeRequest.inputs:type_name -> lnrpc.OutPoint
-	42,  // 12: lnrpc.EstimateFeeResponse.inputs:type_name -> lnrpc.OutPoint
-	238, // 13: lnrpc.SendManyRequest.AddrToAmount:type_name -> lnrpc.SendManyRequest.AddrToAmountEntry
+	43,  // 11: lnrpc.EstimateFeeRequest.inputs:type_name -> lnrpc.OutPoint
+	43,  // 12: lnrpc.EstimateFeeResponse.inputs:type_name -> lnrpc.OutPoint
+	239, // 13: lnrpc.SendManyRequest.AddrToAmount:type_name -> lnrpc.SendManyRequest.AddrToAmountEntry
 	1,   // 14: lnrpc.SendManyRequest.coin_selection_strategy:type_name -> lnrpc.CoinSelectionStrategy
 	1,   // 15: lnrpc.SendCoinsRequest.coin_selection_strategy:type_name -> lnrpc.CoinSelectionStrategy
-	42,  // 16: lnrpc.SendCoinsRequest.outpoints:type_name -> lnrpc.OutPoint
-	33,  // 17: lnrpc.ListUnspentResponse.utxos:type_name -> lnrpc.Utxo
+	43,  // 16: lnrpc.SendCoinsRequest.outpoints:type_name -> lnrpc.OutPoint
+	34,  // 17: lnrpc.ListUnspentResponse.utxos:type_name -> lnrpc.Utxo
 	2,   // 18: lnrpc.NewAddressRequest.type:type_name -> lnrpc.AddressType
-	44,  // 19: lnrpc.ConnectPeerRequest.addr:type_name -> lnrpc.LightningAddress
-	63,  // 20: lnrpc.Channel.pending_htlcs:type_name -> lnrpc.HTLC
+	45,  // 19: lnrpc.ConnectPeerRequest.addr:type_name -> lnrpc.LightningAddress
+	64,  // 20: lnrpc.Channel.pending_htlcs:type_name -> lnrpc.HTLC
 	3,   // 21: lnrpc.Channel.commitment_type:type_name -> lnrpc.CommitmentType
-	64,  // 22: lnrpc.Channel.local_constraints:type_name -> lnrpc.ChannelConstraints
-	64,  // 23: lnrpc.Channel.remote_constraints:type_name -> lnrpc.ChannelConstraints
-	66,  // 24: lnrpc.Channel.pending_splice:type_name -> lnrpc.PendingSplice
-	67,  // 25: lnrpc.Channel.last_splice:type_name -> lnrpc.LastSplice
-	5,   // 26: lnrpc.PendingSplice.initiator:type_name -> lnrpc.Initiator
-	5,   // 27: lnrpc.LastSplice.initiator:type_name -> lnrpc.Initiator
-	41,  // 28: lnrpc.EstimateSpliceRequest.channel_point:type_name -> lnrpc.ChannelPoint
+	65,  // 22: lnrpc.Channel.local_constraints:type_name -> lnrpc.ChannelConstraints
+	65,  // 23: lnrpc.Channel.remote_constraints:type_name -> lnrpc.ChannelConstraints
+	67,  // 24: lnrpc.Channel.pending_splice:type_name -> lnrpc.PendingSplice
+	68,  // 25: lnrpc.Channel.last_splice:type_name -> lnrpc.LastSplice
+	6,   // 26: lnrpc.PendingSplice.initiator:type_name -> lnrpc.Initiator
+	6,   // 27: lnrpc.LastSplice.initiator:type_name -> lnrpc.Initiator
+	42,  // 28: lnrpc.EstimateSpliceRequest.channel_point:type_name -> lnrpc.ChannelPoint
 	4,   // 29: lnrpc.EstimateSpliceRequest.direction:type_name -> lnrpc.SpliceDirection
-	42,  // 30: lnrpc.EstimateSpliceRequest.outpoints:type_name -> lnrpc.OutPoint
-	41,  // 31: lnrpc.SpliceChannelRequest.channel_point:type_name -> lnrpc.ChannelPoint
-	4,   // 32: lnrpc.SpliceChannelRequest.direction:type_name -> lnrpc.SpliceDirection
-	42,  // 33: lnrpc.SpliceChannelRequest.outpoints:type_name -> lnrpc.OutPoint
-	65,  // 34: lnrpc.ListChannelsResponse.channels:type_name -> lnrpc.Channel
-	74,  // 35: lnrpc.ListAliasesResponse.alias_maps:type_name -> lnrpc.AliasMap
-	14,  // 36: lnrpc.ChannelCloseSummary.close_type:type_name -> lnrpc.ChannelCloseSummary.ClosureType
-	5,   // 37: lnrpc.ChannelCloseSummary.open_initiator:type_name -> lnrpc.Initiator
-	5,   // 38: lnrpc.ChannelCloseSummary.close_initiator:type_name -> lnrpc.Initiator
-	78,  // 39: lnrpc.ChannelCloseSummary.resolutions:type_name -> lnrpc.Resolution
-	6,   // 40: lnrpc.Resolution.resolution_type:type_name -> lnrpc.ResolutionType
-	7,   // 41: lnrpc.Resolution.outcome:type_name -> lnrpc.ResolutionOutcome
-	42,  // 42: lnrpc.Resolution.outpoint:type_name -> lnrpc.OutPoint
-	77,  // 43: lnrpc.ClosedChannelsResponse.channels:type_name -> lnrpc.ChannelCloseSummary
-	15,  // 44: lnrpc.Peer.sync_type:type_name -> lnrpc.Peer.SyncType
-	239, // 45: lnrpc.Peer.features:type_name -> lnrpc.Peer.FeaturesEntry
-	82,  // 46: lnrpc.Peer.errors:type_name -> lnrpc.TimestampedError
-	81,  // 47: lnrpc.ListPeersResponse.peers:type_name -> lnrpc.Peer
-	16,  // 48: lnrpc.PeerEvent.type:type_name -> lnrpc.PeerEvent.EventType
-	93,  // 49: lnrpc.GetInfoResponse.chains:type_name -> lnrpc.Chain
-	240, // 50: lnrpc.GetInfoResponse.features:type_name -> lnrpc.GetInfoResponse.FeaturesEntry
-	8,   // 51: lnrpc.GetInfoResponse.graph_cache_status:type_name -> lnrpc.GraphCacheStatus
-	241, // 52: lnrpc.GetDebugInfoResponse.config:type_name -> lnrpc.GetDebugInfoResponse.ConfigEntry
-	41,  // 53: lnrpc.ChannelOpenUpdate.channel_point:type_name -> lnrpc.ChannelPoint
-	95,  // 54: lnrpc.ChannelCloseUpdate.local_close_output:type_name -> lnrpc.CloseOutput
-	95,  // 55: lnrpc.ChannelCloseUpdate.remote_close_output:type_name -> lnrpc.CloseOutput
-	95,  // 56: lnrpc.ChannelCloseUpdate.additional_outputs:type_name -> lnrpc.CloseOutput
-	41,  // 57: lnrpc.CloseChannelRequest.channel_point:type_name -> lnrpc.ChannelPoint
-	99,  // 58: lnrpc.CloseStatusUpdate.close_pending:type_name -> lnrpc.PendingUpdate
-	96,  // 59: lnrpc.CloseStatusUpdate.chan_close:type_name -> lnrpc.ChannelCloseUpdate
-	100, // 60: lnrpc.CloseStatusUpdate.close_instant:type_name -> lnrpc.InstantUpdate
-	103, // 61: lnrpc.BatchOpenChannelRequest.channels:type_name -> lnrpc.BatchOpenChannel
-	1,   // 62: lnrpc.BatchOpenChannelRequest.coin_selection_strategy:type_name -> lnrpc.CoinSelectionStrategy
-	3,   // 63: lnrpc.BatchOpenChannel.commitment_type:type_name -> lnrpc.CommitmentType
-	99,  // 64: lnrpc.BatchOpenChannelResponse.pending_channels:type_name -> lnrpc.PendingUpdate
-	111, // 65: lnrpc.OpenChannelRequest.funding_shim:type_name -> lnrpc.FundingShim
-	3,   // 66: lnrpc.OpenChannelRequest.commitment_type:type_name -> lnrpc.CommitmentType
-	42,  // 67: lnrpc.OpenChannelRequest.outpoints:type_name -> lnrpc.OutPoint
-	99,  // 68: lnrpc.OpenStatusUpdate.chan_pending:type_name -> lnrpc.PendingUpdate
-	94,  // 69: lnrpc.OpenStatusUpdate.chan_open:type_name -> lnrpc.ChannelOpenUpdate
-	101, // 70: lnrpc.OpenStatusUpdate.psbt_fund:type_name -> lnrpc.ReadyForPsbtFunding
-	107, // 71: lnrpc.KeyDescriptor.key_loc:type_name -> lnrpc.KeyLocator
-	41,  // 72: lnrpc.ChanPointShim.chan_point:type_name -> lnrpc.ChannelPoint
-	108, // 73: lnrpc.ChanPointShim.local_key:type_name -> lnrpc.KeyDescriptor
-	109, // 74: lnrpc.FundingShim.chan_point_shim:type_name -> lnrpc.ChanPointShim
-	110, // 75: lnrpc.FundingShim.psbt_shim:type_name -> lnrpc.PsbtShim
-	111, // 76: lnrpc.FundingTransitionMsg.shim_register:type_name -> lnrpc.FundingShim
-	112, // 77: lnrpc.FundingTransitionMsg.shim_cancel:type_name -> lnrpc.FundingShimCancel
-	113, // 78: lnrpc.FundingTransitionMsg.psbt_verify:type_name -> lnrpc.FundingPsbtVerify
-	114, // 79: lnrpc.FundingTransitionMsg.psbt_finalize:type_name -> lnrpc.FundingPsbtFinalize
-	243, // 80: lnrpc.PendingChannelsResponse.pending_open_channels:type_name -> lnrpc.PendingChannelsResponse.PendingOpenChannel
-	246, // 81: lnrpc.PendingChannelsResponse.pending_closing_channels:type_name -> lnrpc.PendingChannelsResponse.ClosedChannel
-	247, // 82: lnrpc.PendingChannelsResponse.pending_force_closing_channels:type_name -> lnrpc.PendingChannelsResponse.ForceClosedChannel
-	244, // 83: lnrpc.PendingChannelsResponse.waiting_close_channels:type_name -> lnrpc.PendingChannelsResponse.WaitingCloseChannel
-	65,  // 84: lnrpc.ChannelCommitUpdate.channel:type_name -> lnrpc.Channel
-	65,  // 85: lnrpc.ChannelEventUpdate.open_channel:type_name -> lnrpc.Channel
-	77,  // 86: lnrpc.ChannelEventUpdate.closed_channel:type_name -> lnrpc.ChannelCloseSummary
-	41,  // 87: lnrpc.ChannelEventUpdate.active_channel:type_name -> lnrpc.ChannelPoint
-	41,  // 88: lnrpc.ChannelEventUpdate.inactive_channel:type_name -> lnrpc.ChannelPoint
-	99,  // 89: lnrpc.ChannelEventUpdate.pending_open_channel:type_name -> lnrpc.PendingUpdate
-	41,  // 90: lnrpc.ChannelEventUpdate.fully_resolved_channel:type_name -> lnrpc.ChannelPoint
-	41,  // 91: lnrpc.ChannelEventUpdate.channel_funding_timeout:type_name -> lnrpc.ChannelPoint
-	121, // 92: lnrpc.ChannelEventUpdate.updated_channel:type_name -> lnrpc.ChannelCommitUpdate
-	123, // 93: lnrpc.ChannelEventUpdate.splice_event:type_name -> lnrpc.SpliceEvent
-	18,  // 94: lnrpc.ChannelEventUpdate.type:type_name -> lnrpc.ChannelEventUpdate.UpdateType
-	248, // 95: lnrpc.WalletBalanceResponse.account_balance:type_name -> lnrpc.WalletBalanceResponse.AccountBalanceEntry
-	127, // 96: lnrpc.ChannelBalanceResponse.local_balance:type_name -> lnrpc.Amount
-	127, // 97: lnrpc.ChannelBalanceResponse.remote_balance:type_name -> lnrpc.Amount
-	127, // 98: lnrpc.ChannelBalanceResponse.unsettled_local_balance:type_name -> lnrpc.Amount
-	127, // 99: lnrpc.ChannelBalanceResponse.unsettled_remote_balance:type_name -> lnrpc.Amount
-	127, // 100: lnrpc.ChannelBalanceResponse.pending_open_local_balance:type_name -> lnrpc.Amount
-	127, // 101: lnrpc.ChannelBalanceResponse.pending_open_remote_balance:type_name -> lnrpc.Amount
-	38,  // 102: lnrpc.QueryRoutesRequest.fee_limit:type_name -> lnrpc.FeeLimit
-	132, // 103: lnrpc.QueryRoutesRequest.ignored_edges:type_name -> lnrpc.EdgeLocator
-	131, // 104: lnrpc.QueryRoutesRequest.ignored_pairs:type_name -> lnrpc.NodePair
-	249, // 105: lnrpc.QueryRoutesRequest.dest_custom_records:type_name -> lnrpc.QueryRoutesRequest.DestCustomRecordsEntry
-	162, // 106: lnrpc.QueryRoutesRequest.route_hints:type_name -> lnrpc.RouteHint
-	163, // 107: lnrpc.QueryRoutesRequest.blinded_payment_paths:type_name -> lnrpc.BlindedPaymentPath
-	12,  // 108: lnrpc.QueryRoutesRequest.dest_features:type_name -> lnrpc.FeatureBit
-	137, // 109: lnrpc.QueryRoutesResponse.routes:type_name -> lnrpc.Route
-	135, // 110: lnrpc.Hop.mpp_record:type_name -> lnrpc.MPPRecord
-	136, // 111: lnrpc.Hop.amp_record:type_name -> lnrpc.AMPRecord
-	250, // 112: lnrpc.Hop.custom_records:type_name -> lnrpc.Hop.CustomRecordsEntry
-	134, // 113: lnrpc.Route.hops:type_name -> lnrpc.Hop
-	140, // 114: lnrpc.NodeInfo.node:type_name -> lnrpc.LightningNode
-	144, // 115: lnrpc.NodeInfo.channels:type_name -> lnrpc.ChannelEdge
-	141, // 116: lnrpc.LightningNode.addresses:type_name -> lnrpc.NodeAddress
-	251, // 117: lnrpc.LightningNode.features:type_name -> lnrpc.LightningNode.FeaturesEntry
-	252, // 118: lnrpc.LightningNode.custom_records:type_name -> lnrpc.LightningNode.CustomRecordsEntry
-	253, // 119: lnrpc.RoutingPolicy.custom_records:type_name -> lnrpc.RoutingPolicy.CustomRecordsEntry
-	142, // 120: lnrpc.ChannelEdge.node1_policy:type_name -> lnrpc.RoutingPolicy
-	142, // 121: lnrpc.ChannelEdge.node2_policy:type_name -> lnrpc.RoutingPolicy
-	254, // 122: lnrpc.ChannelEdge.custom_records:type_name -> lnrpc.ChannelEdge.CustomRecordsEntry
-	143, // 123: lnrpc.ChannelEdge.auth_proof:type_name -> lnrpc.ChannelAuthProof
-	140, // 124: lnrpc.ChannelGraph.nodes:type_name -> lnrpc.LightningNode
-	144, // 125: lnrpc.ChannelGraph.edges:type_name -> lnrpc.ChannelEdge
-	9,   // 126: lnrpc.NodeMetricsRequest.types:type_name -> lnrpc.NodeMetricType
-	255, // 127: lnrpc.NodeMetricsResponse.betweenness_centrality:type_name -> lnrpc.NodeMetricsResponse.BetweennessCentralityEntry
-	157, // 128: lnrpc.GraphTopologyUpdate.node_updates:type_name -> lnrpc.NodeUpdate
-	158, // 129: lnrpc.GraphTopologyUpdate.channel_updates:type_name -> lnrpc.ChannelEdgeUpdate
-	159, // 130: lnrpc.GraphTopologyUpdate.closed_chans:type_name -> lnrpc.ClosedChannelUpdate
-	141, // 131: lnrpc.NodeUpdate.node_addresses:type_name -> lnrpc.NodeAddress
-	256, // 132: lnrpc.NodeUpdate.features:type_name -> lnrpc.NodeUpdate.FeaturesEntry
-	41,  // 133: lnrpc.ChannelEdgeUpdate.chan_point:type_name -> lnrpc.ChannelPoint
-	142, // 134: lnrpc.ChannelEdgeUpdate.routing_policy:type_name -> lnrpc.RoutingPolicy
-	41,  // 135: lnrpc.ClosedChannelUpdate.chan_point:type_name -> lnrpc.ChannelPoint
-	160, // 136: lnrpc.RouteHint.hop_hints:type_name -> lnrpc.HopHint
-	164, // 137: lnrpc.BlindedPaymentPath.blinded_path:type_name -> lnrpc.BlindedPath
-	12,  // 138: lnrpc.BlindedPaymentPath.features:type_name -> lnrpc.FeatureBit
-	165, // 139: lnrpc.BlindedPath.blinded_hops:type_name -> lnrpc.BlindedHop
-	10,  // 140: lnrpc.AMPInvoiceState.state:type_name -> lnrpc.InvoiceHTLCState
-	162, // 141: lnrpc.Invoice.route_hints:type_name -> lnrpc.RouteHint
-	19,  // 142: lnrpc.Invoice.state:type_name -> lnrpc.Invoice.InvoiceState
-	169, // 143: lnrpc.Invoice.htlcs:type_name -> lnrpc.InvoiceHTLC
-	257, // 144: lnrpc.Invoice.features:type_name -> lnrpc.Invoice.FeaturesEntry
-	258, // 145: lnrpc.Invoice.amp_invoice_state:type_name -> lnrpc.Invoice.AmpInvoiceStateEntry
-	168, // 146: lnrpc.Invoice.blinded_path_config:type_name -> lnrpc.BlindedPathConfig
-	10,  // 147: lnrpc.InvoiceHTLC.state:type_name -> lnrpc.InvoiceHTLCState
-	259, // 148: lnrpc.InvoiceHTLC.custom_records:type_name -> lnrpc.InvoiceHTLC.CustomRecordsEntry
-	170, // 149: lnrpc.InvoiceHTLC.amp:type_name -> lnrpc.AMP
-	167, // 150: lnrpc.ListInvoiceResponse.invoices:type_name -> lnrpc.Invoice
-	20,  // 151: lnrpc.Payment.status:type_name -> lnrpc.Payment.PaymentStatus
-	179, // 152: lnrpc.Payment.htlcs:type_name -> lnrpc.HTLCAttempt
-	11,  // 153: lnrpc.Payment.failure_reason:type_name -> lnrpc.PaymentFailureReason
-	260, // 154: lnrpc.Payment.first_hop_custom_records:type_name -> lnrpc.Payment.FirstHopCustomRecordsEntry
-	21,  // 155: lnrpc.HTLCAttempt.status:type_name -> lnrpc.HTLCAttempt.HTLCStatus
-	137, // 156: lnrpc.HTLCAttempt.route:type_name -> lnrpc.Route
-	223, // 157: lnrpc.HTLCAttempt.failure:type_name -> lnrpc.Failure
-	178, // 158: lnrpc.ListPaymentsResponse.payments:type_name -> lnrpc.Payment
-	41,  // 159: lnrpc.AbandonChannelRequest.channel_point:type_name -> lnrpc.ChannelPoint
-	162, // 160: lnrpc.PayReq.route_hints:type_name -> lnrpc.RouteHint
-	261, // 161: lnrpc.PayReq.features:type_name -> lnrpc.PayReq.FeaturesEntry
-	163, // 162: lnrpc.PayReq.blinded_paths:type_name -> lnrpc.BlindedPaymentPath
-	194, // 163: lnrpc.FeeReportResponse.channel_fees:type_name -> lnrpc.ChannelFeeReport
-	41,  // 164: lnrpc.PolicyUpdateRequest.chan_point:type_name -> lnrpc.ChannelPoint
-	196, // 165: lnrpc.PolicyUpdateRequest.inbound_fee:type_name -> lnrpc.InboundFee
-	42,  // 166: lnrpc.FailedUpdate.outpoint:type_name -> lnrpc.OutPoint
-	13,  // 167: lnrpc.FailedUpdate.reason:type_name -> lnrpc.UpdateFailure
-	198, // 168: lnrpc.PolicyUpdateResponse.failed_updates:type_name -> lnrpc.FailedUpdate
-	201, // 169: lnrpc.ForwardingHistoryResponse.forwarding_events:type_name -> lnrpc.ForwardingEvent
-	41,  // 170: lnrpc.ExportChannelBackupRequest.chan_point:type_name -> lnrpc.ChannelPoint
-	41,  // 171: lnrpc.ChannelBackup.chan_point:type_name -> lnrpc.ChannelPoint
-	41,  // 172: lnrpc.MultiChanBackup.chan_points:type_name -> lnrpc.ChannelPoint
-	208, // 173: lnrpc.ChanBackupSnapshot.single_chan_backups:type_name -> lnrpc.ChannelBackups
-	205, // 174: lnrpc.ChanBackupSnapshot.multi_chan_backup:type_name -> lnrpc.MultiChanBackup
-	204, // 175: lnrpc.ChannelBackups.chan_backups:type_name -> lnrpc.ChannelBackup
-	208, // 176: lnrpc.RestoreChanBackupRequest.chan_backups:type_name -> lnrpc.ChannelBackups
-	213, // 177: lnrpc.BakeMacaroonRequest.permissions:type_name -> lnrpc.MacaroonPermission
-	213, // 178: lnrpc.MacaroonPermissionList.permissions:type_name -> lnrpc.MacaroonPermission
-	262, // 179: lnrpc.ListPermissionsResponse.method_permissions:type_name -> lnrpc.ListPermissionsResponse.MethodPermissionsEntry
-	22,  // 180: lnrpc.Failure.code:type_name -> lnrpc.Failure.FailureCode
-	224, // 181: lnrpc.Failure.channel_update:type_name -> lnrpc.ChannelUpdate
-	226, // 182: lnrpc.MacaroonId.ops:type_name -> lnrpc.Op
-	213, // 183: lnrpc.CheckMacPermRequest.permissions:type_name -> lnrpc.MacaroonPermission
-	231, // 184: lnrpc.RPCMiddlewareRequest.stream_auth:type_name -> lnrpc.StreamAuth
-	232, // 185: lnrpc.RPCMiddlewareRequest.request:type_name -> lnrpc.RPCMessage
-	232, // 186: lnrpc.RPCMiddlewareRequest.response:type_name -> lnrpc.RPCMessage
-	263, // 187: lnrpc.RPCMiddlewareRequest.metadata_pairs:type_name -> lnrpc.RPCMiddlewareRequest.MetadataPairsEntry
-	234, // 188: lnrpc.RPCMiddlewareResponse.register:type_name -> lnrpc.MiddlewareRegistration
-	235, // 189: lnrpc.RPCMiddlewareResponse.feedback:type_name -> lnrpc.InterceptFeedback
-	192, // 190: lnrpc.Peer.FeaturesEntry.value:type_name -> lnrpc.Feature
-	192, // 191: lnrpc.GetInfoResponse.FeaturesEntry.value:type_name -> lnrpc.Feature
-	5,   // 192: lnrpc.PendingChannelsResponse.PendingChannel.initiator:type_name -> lnrpc.Initiator
-	3,   // 193: lnrpc.PendingChannelsResponse.PendingChannel.commitment_type:type_name -> lnrpc.CommitmentType
-	242, // 194: lnrpc.PendingChannelsResponse.PendingOpenChannel.channel:type_name -> lnrpc.PendingChannelsResponse.PendingChannel
-	242, // 195: lnrpc.PendingChannelsResponse.WaitingCloseChannel.channel:type_name -> lnrpc.PendingChannelsResponse.PendingChannel
-	245, // 196: lnrpc.PendingChannelsResponse.WaitingCloseChannel.commitments:type_name -> lnrpc.PendingChannelsResponse.Commitments
-	242, // 197: lnrpc.PendingChannelsResponse.ClosedChannel.channel:type_name -> lnrpc.PendingChannelsResponse.PendingChannel
-	242, // 198: lnrpc.PendingChannelsResponse.ForceClosedChannel.channel:type_name -> lnrpc.PendingChannelsResponse.PendingChannel
-	117, // 199: lnrpc.PendingChannelsResponse.ForceClosedChannel.pending_htlcs:type_name -> lnrpc.PendingHTLC
-	17,  // 200: lnrpc.PendingChannelsResponse.ForceClosedChannel.anchor:type_name -> lnrpc.PendingChannelsResponse.ForceClosedChannel.AnchorState
-	124, // 201: lnrpc.WalletBalanceResponse.AccountBalanceEntry.value:type_name -> lnrpc.WalletAccountBalance
-	192, // 202: lnrpc.LightningNode.FeaturesEntry.value:type_name -> lnrpc.Feature
-	149, // 203: lnrpc.NodeMetricsResponse.BetweennessCentralityEntry.value:type_name -> lnrpc.FloatMetric
-	192, // 204: lnrpc.NodeUpdate.FeaturesEntry.value:type_name -> lnrpc.Feature
-	192, // 205: lnrpc.Invoice.FeaturesEntry.value:type_name -> lnrpc.Feature
-	166, // 206: lnrpc.Invoice.AmpInvoiceStateEntry.value:type_name -> lnrpc.AMPInvoiceState
-	192, // 207: lnrpc.PayReq.FeaturesEntry.value:type_name -> lnrpc.Feature
-	220, // 208: lnrpc.ListPermissionsResponse.MethodPermissionsEntry.value:type_name -> lnrpc.MacaroonPermissionList
-	230, // 209: lnrpc.RPCMiddlewareRequest.MetadataPairsEntry.value:type_name -> lnrpc.MetadataValues
-	125, // 210: lnrpc.Lightning.WalletBalance:input_type -> lnrpc.WalletBalanceRequest
-	128, // 211: lnrpc.Lightning.ChannelBalance:input_type -> lnrpc.ChannelBalanceRequest
-	36,  // 212: lnrpc.Lightning.GetTransactions:input_type -> lnrpc.GetTransactionsRequest
-	45,  // 213: lnrpc.Lightning.EstimateFee:input_type -> lnrpc.EstimateFeeRequest
-	49,  // 214: lnrpc.Lightning.SendCoins:input_type -> lnrpc.SendCoinsRequest
-	51,  // 215: lnrpc.Lightning.ListUnspent:input_type -> lnrpc.ListUnspentRequest
-	36,  // 216: lnrpc.Lightning.SubscribeTransactions:input_type -> lnrpc.GetTransactionsRequest
-	47,  // 217: lnrpc.Lightning.SendMany:input_type -> lnrpc.SendManyRequest
-	53,  // 218: lnrpc.Lightning.NewAddress:input_type -> lnrpc.NewAddressRequest
-	55,  // 219: lnrpc.Lightning.SignMessage:input_type -> lnrpc.SignMessageRequest
-	57,  // 220: lnrpc.Lightning.VerifyMessage:input_type -> lnrpc.VerifyMessageRequest
-	59,  // 221: lnrpc.Lightning.ConnectPeer:input_type -> lnrpc.ConnectPeerRequest
-	61,  // 222: lnrpc.Lightning.DisconnectPeer:input_type -> lnrpc.DisconnectPeerRequest
-	83,  // 223: lnrpc.Lightning.ListPeers:input_type -> lnrpc.ListPeersRequest
-	85,  // 224: lnrpc.Lightning.SubscribePeerEvents:input_type -> lnrpc.PeerEventSubscription
-	87,  // 225: lnrpc.Lightning.GetInfo:input_type -> lnrpc.GetInfoRequest
-	89,  // 226: lnrpc.Lightning.GetDebugInfo:input_type -> lnrpc.GetDebugInfoRequest
-	91,  // 227: lnrpc.Lightning.GetRecoveryInfo:input_type -> lnrpc.GetRecoveryInfoRequest
-	118, // 228: lnrpc.Lightning.PendingChannels:input_type -> lnrpc.PendingChannelsRequest
-	72,  // 229: lnrpc.Lightning.ListChannels:input_type -> lnrpc.ListChannelsRequest
-	120, // 230: lnrpc.Lightning.SubscribeChannelEvents:input_type -> lnrpc.ChannelEventSubscription
-	79,  // 231: lnrpc.Lightning.ClosedChannels:input_type -> lnrpc.ClosedChannelsRequest
-	105, // 232: lnrpc.Lightning.OpenChannelSync:input_type -> lnrpc.OpenChannelRequest
-	105, // 233: lnrpc.Lightning.OpenChannel:input_type -> lnrpc.OpenChannelRequest
-	102, // 234: lnrpc.Lightning.BatchOpenChannel:input_type -> lnrpc.BatchOpenChannelRequest
-	115, // 235: lnrpc.Lightning.FundingStateStep:input_type -> lnrpc.FundingTransitionMsg
-	40,  // 236: lnrpc.Lightning.ChannelAcceptor:input_type -> lnrpc.ChannelAcceptResponse
-	97,  // 237: lnrpc.Lightning.CloseChannel:input_type -> lnrpc.CloseChannelRequest
-	68,  // 238: lnrpc.Lightning.EstimateSplice:input_type -> lnrpc.EstimateSpliceRequest
-	70,  // 239: lnrpc.Lightning.SpliceChannel:input_type -> lnrpc.SpliceChannelRequest
-	186, // 240: lnrpc.Lightning.AbandonChannel:input_type -> lnrpc.AbandonChannelRequest
-	167, // 241: lnrpc.Lightning.AddInvoice:input_type -> lnrpc.Invoice
-	173, // 242: lnrpc.Lightning.ListInvoices:input_type -> lnrpc.ListInvoiceRequest
-	172, // 243: lnrpc.Lightning.LookupInvoice:input_type -> lnrpc.PaymentHash
-	175, // 244: lnrpc.Lightning.SubscribeInvoices:input_type -> lnrpc.InvoiceSubscription
-	176, // 245: lnrpc.Lightning.DeleteCanceledInvoice:input_type -> lnrpc.DelCanceledInvoiceReq
-	190, // 246: lnrpc.Lightning.DecodePayReq:input_type -> lnrpc.PayReqString
-	180, // 247: lnrpc.Lightning.ListPayments:input_type -> lnrpc.ListPaymentsRequest
-	182, // 248: lnrpc.Lightning.DeletePayment:input_type -> lnrpc.DeletePaymentRequest
-	183, // 249: lnrpc.Lightning.DeleteAllPayments:input_type -> lnrpc.DeleteAllPaymentsRequest
-	145, // 250: lnrpc.Lightning.DescribeGraph:input_type -> lnrpc.ChannelGraphRequest
-	147, // 251: lnrpc.Lightning.GetNodeMetrics:input_type -> lnrpc.NodeMetricsRequest
-	150, // 252: lnrpc.Lightning.GetChanInfo:input_type -> lnrpc.ChanInfoRequest
-	138, // 253: lnrpc.Lightning.GetNodeInfo:input_type -> lnrpc.NodeInfoRequest
-	130, // 254: lnrpc.Lightning.QueryRoutes:input_type -> lnrpc.QueryRoutesRequest
-	151, // 255: lnrpc.Lightning.GetNetworkInfo:input_type -> lnrpc.NetworkInfoRequest
-	153, // 256: lnrpc.Lightning.StopDaemon:input_type -> lnrpc.StopRequest
-	155, // 257: lnrpc.Lightning.SubscribeChannelGraph:input_type -> lnrpc.GraphTopologySubscription
-	188, // 258: lnrpc.Lightning.DebugLevel:input_type -> lnrpc.DebugLevelRequest
-	193, // 259: lnrpc.Lightning.FeeReport:input_type -> lnrpc.FeeReportRequest
-	197, // 260: lnrpc.Lightning.UpdateChannelPolicy:input_type -> lnrpc.PolicyUpdateRequest
-	200, // 261: lnrpc.Lightning.ForwardingHistory:input_type -> lnrpc.ForwardingHistoryRequest
-	203, // 262: lnrpc.Lightning.ExportChannelBackup:input_type -> lnrpc.ExportChannelBackupRequest
-	206, // 263: lnrpc.Lightning.ExportAllChannelBackups:input_type -> lnrpc.ChanBackupExportRequest
-	207, // 264: lnrpc.Lightning.VerifyChanBackup:input_type -> lnrpc.ChanBackupSnapshot
-	209, // 265: lnrpc.Lightning.RestoreChannelBackups:input_type -> lnrpc.RestoreChanBackupRequest
-	211, // 266: lnrpc.Lightning.SubscribeChannelBackups:input_type -> lnrpc.ChannelBackupSubscription
-	214, // 267: lnrpc.Lightning.BakeMacaroon:input_type -> lnrpc.BakeMacaroonRequest
-	216, // 268: lnrpc.Lightning.ListMacaroonIDs:input_type -> lnrpc.ListMacaroonIDsRequest
-	218, // 269: lnrpc.Lightning.DeleteMacaroonID:input_type -> lnrpc.DeleteMacaroonIDRequest
-	221, // 270: lnrpc.Lightning.ListPermissions:input_type -> lnrpc.ListPermissionsRequest
-	227, // 271: lnrpc.Lightning.CheckMacaroonPermissions:input_type -> lnrpc.CheckMacPermRequest
-	233, // 272: lnrpc.Lightning.RegisterRPCMiddleware:input_type -> lnrpc.RPCMiddlewareResponse
-	27,  // 273: lnrpc.Lightning.SendCustomMessage:input_type -> lnrpc.SendCustomMessageRequest
-	25,  // 274: lnrpc.Lightning.SubscribeCustomMessages:input_type -> lnrpc.SubscribeCustomMessagesRequest
-	31,  // 275: lnrpc.Lightning.SendOnionMessage:input_type -> lnrpc.SendOnionMessageRequest
-	29,  // 276: lnrpc.Lightning.SubscribeOnionMessages:input_type -> lnrpc.SubscribeOnionMessagesRequest
-	75,  // 277: lnrpc.Lightning.ListAliases:input_type -> lnrpc.ListAliasesRequest
-	23,  // 278: lnrpc.Lightning.LookupHtlcResolution:input_type -> lnrpc.LookupHtlcResolutionRequest
-	126, // 279: lnrpc.Lightning.WalletBalance:output_type -> lnrpc.WalletBalanceResponse
-	129, // 280: lnrpc.Lightning.ChannelBalance:output_type -> lnrpc.ChannelBalanceResponse
-	37,  // 281: lnrpc.Lightning.GetTransactions:output_type -> lnrpc.TransactionDetails
-	46,  // 282: lnrpc.Lightning.EstimateFee:output_type -> lnrpc.EstimateFeeResponse
-	50,  // 283: lnrpc.Lightning.SendCoins:output_type -> lnrpc.SendCoinsResponse
-	52,  // 284: lnrpc.Lightning.ListUnspent:output_type -> lnrpc.ListUnspentResponse
-	35,  // 285: lnrpc.Lightning.SubscribeTransactions:output_type -> lnrpc.Transaction
-	48,  // 286: lnrpc.Lightning.SendMany:output_type -> lnrpc.SendManyResponse
-	54,  // 287: lnrpc.Lightning.NewAddress:output_type -> lnrpc.NewAddressResponse
-	56,  // 288: lnrpc.Lightning.SignMessage:output_type -> lnrpc.SignMessageResponse
-	58,  // 289: lnrpc.Lightning.VerifyMessage:output_type -> lnrpc.VerifyMessageResponse
-	60,  // 290: lnrpc.Lightning.ConnectPeer:output_type -> lnrpc.ConnectPeerResponse
-	62,  // 291: lnrpc.Lightning.DisconnectPeer:output_type -> lnrpc.DisconnectPeerResponse
-	84,  // 292: lnrpc.Lightning.ListPeers:output_type -> lnrpc.ListPeersResponse
-	86,  // 293: lnrpc.Lightning.SubscribePeerEvents:output_type -> lnrpc.PeerEvent
-	88,  // 294: lnrpc.Lightning.GetInfo:output_type -> lnrpc.GetInfoResponse
-	90,  // 295: lnrpc.Lightning.GetDebugInfo:output_type -> lnrpc.GetDebugInfoResponse
-	92,  // 296: lnrpc.Lightning.GetRecoveryInfo:output_type -> lnrpc.GetRecoveryInfoResponse
-	119, // 297: lnrpc.Lightning.PendingChannels:output_type -> lnrpc.PendingChannelsResponse
-	73,  // 298: lnrpc.Lightning.ListChannels:output_type -> lnrpc.ListChannelsResponse
-	122, // 299: lnrpc.Lightning.SubscribeChannelEvents:output_type -> lnrpc.ChannelEventUpdate
-	80,  // 300: lnrpc.Lightning.ClosedChannels:output_type -> lnrpc.ClosedChannelsResponse
-	41,  // 301: lnrpc.Lightning.OpenChannelSync:output_type -> lnrpc.ChannelPoint
-	106, // 302: lnrpc.Lightning.OpenChannel:output_type -> lnrpc.OpenStatusUpdate
-	104, // 303: lnrpc.Lightning.BatchOpenChannel:output_type -> lnrpc.BatchOpenChannelResponse
-	116, // 304: lnrpc.Lightning.FundingStateStep:output_type -> lnrpc.FundingStateStepResp
-	39,  // 305: lnrpc.Lightning.ChannelAcceptor:output_type -> lnrpc.ChannelAcceptRequest
-	98,  // 306: lnrpc.Lightning.CloseChannel:output_type -> lnrpc.CloseStatusUpdate
-	69,  // 307: lnrpc.Lightning.EstimateSplice:output_type -> lnrpc.EstimateSpliceResponse
-	71,  // 308: lnrpc.Lightning.SpliceChannel:output_type -> lnrpc.SpliceUpdate
-	187, // 309: lnrpc.Lightning.AbandonChannel:output_type -> lnrpc.AbandonChannelResponse
-	171, // 310: lnrpc.Lightning.AddInvoice:output_type -> lnrpc.AddInvoiceResponse
-	174, // 311: lnrpc.Lightning.ListInvoices:output_type -> lnrpc.ListInvoiceResponse
-	167, // 312: lnrpc.Lightning.LookupInvoice:output_type -> lnrpc.Invoice
-	167, // 313: lnrpc.Lightning.SubscribeInvoices:output_type -> lnrpc.Invoice
-	177, // 314: lnrpc.Lightning.DeleteCanceledInvoice:output_type -> lnrpc.DelCanceledInvoiceResp
-	191, // 315: lnrpc.Lightning.DecodePayReq:output_type -> lnrpc.PayReq
-	181, // 316: lnrpc.Lightning.ListPayments:output_type -> lnrpc.ListPaymentsResponse
-	184, // 317: lnrpc.Lightning.DeletePayment:output_type -> lnrpc.DeletePaymentResponse
-	185, // 318: lnrpc.Lightning.DeleteAllPayments:output_type -> lnrpc.DeleteAllPaymentsResponse
-	146, // 319: lnrpc.Lightning.DescribeGraph:output_type -> lnrpc.ChannelGraph
-	148, // 320: lnrpc.Lightning.GetNodeMetrics:output_type -> lnrpc.NodeMetricsResponse
-	144, // 321: lnrpc.Lightning.GetChanInfo:output_type -> lnrpc.ChannelEdge
-	139, // 322: lnrpc.Lightning.GetNodeInfo:output_type -> lnrpc.NodeInfo
-	133, // 323: lnrpc.Lightning.QueryRoutes:output_type -> lnrpc.QueryRoutesResponse
-	152, // 324: lnrpc.Lightning.GetNetworkInfo:output_type -> lnrpc.NetworkInfo
-	154, // 325: lnrpc.Lightning.StopDaemon:output_type -> lnrpc.StopResponse
-	156, // 326: lnrpc.Lightning.SubscribeChannelGraph:output_type -> lnrpc.GraphTopologyUpdate
-	189, // 327: lnrpc.Lightning.DebugLevel:output_type -> lnrpc.DebugLevelResponse
-	195, // 328: lnrpc.Lightning.FeeReport:output_type -> lnrpc.FeeReportResponse
-	199, // 329: lnrpc.Lightning.UpdateChannelPolicy:output_type -> lnrpc.PolicyUpdateResponse
-	202, // 330: lnrpc.Lightning.ForwardingHistory:output_type -> lnrpc.ForwardingHistoryResponse
-	204, // 331: lnrpc.Lightning.ExportChannelBackup:output_type -> lnrpc.ChannelBackup
-	207, // 332: lnrpc.Lightning.ExportAllChannelBackups:output_type -> lnrpc.ChanBackupSnapshot
-	212, // 333: lnrpc.Lightning.VerifyChanBackup:output_type -> lnrpc.VerifyChanBackupResponse
-	210, // 334: lnrpc.Lightning.RestoreChannelBackups:output_type -> lnrpc.RestoreBackupResponse
-	207, // 335: lnrpc.Lightning.SubscribeChannelBackups:output_type -> lnrpc.ChanBackupSnapshot
-	215, // 336: lnrpc.Lightning.BakeMacaroon:output_type -> lnrpc.BakeMacaroonResponse
-	217, // 337: lnrpc.Lightning.ListMacaroonIDs:output_type -> lnrpc.ListMacaroonIDsResponse
-	219, // 338: lnrpc.Lightning.DeleteMacaroonID:output_type -> lnrpc.DeleteMacaroonIDResponse
-	222, // 339: lnrpc.Lightning.ListPermissions:output_type -> lnrpc.ListPermissionsResponse
-	228, // 340: lnrpc.Lightning.CheckMacaroonPermissions:output_type -> lnrpc.CheckMacPermResponse
-	229, // 341: lnrpc.Lightning.RegisterRPCMiddleware:output_type -> lnrpc.RPCMiddlewareRequest
-	28,  // 342: lnrpc.Lightning.SendCustomMessage:output_type -> lnrpc.SendCustomMessageResponse
-	26,  // 343: lnrpc.Lightning.SubscribeCustomMessages:output_type -> lnrpc.CustomMessage
-	32,  // 344: lnrpc.Lightning.SendOnionMessage:output_type -> lnrpc.SendOnionMessageResponse
-	30,  // 345: lnrpc.Lightning.SubscribeOnionMessages:output_type -> lnrpc.OnionMessageUpdate
-	76,  // 346: lnrpc.Lightning.ListAliases:output_type -> lnrpc.ListAliasesResponse
-	24,  // 347: lnrpc.Lightning.LookupHtlcResolution:output_type -> lnrpc.LookupHtlcResolutionResponse
-	279, // [279:348] is the sub-list for method output_type
-	210, // [210:279] is the sub-list for method input_type
-	210, // [210:210] is the sub-list for extension type_name
-	210, // [210:210] is the sub-list for extension extendee
-	0,   // [0:210] is the sub-list for field type_name
+	43,  // 30: lnrpc.EstimateSpliceRequest.outpoints:type_name -> lnrpc.OutPoint
+	5,   // 31: lnrpc.EstimateSpliceRequest.change_type:type_name -> lnrpc.SpliceChangeType
+	42,  // 32: lnrpc.SpliceChannelRequest.channel_point:type_name -> lnrpc.ChannelPoint
+	4,   // 33: lnrpc.SpliceChannelRequest.direction:type_name -> lnrpc.SpliceDirection
+	43,  // 34: lnrpc.SpliceChannelRequest.outpoints:type_name -> lnrpc.OutPoint
+	5,   // 35: lnrpc.SpliceChannelRequest.change_type:type_name -> lnrpc.SpliceChangeType
+	66,  // 36: lnrpc.ListChannelsResponse.channels:type_name -> lnrpc.Channel
+	75,  // 37: lnrpc.ListAliasesResponse.alias_maps:type_name -> lnrpc.AliasMap
+	15,  // 38: lnrpc.ChannelCloseSummary.close_type:type_name -> lnrpc.ChannelCloseSummary.ClosureType
+	6,   // 39: lnrpc.ChannelCloseSummary.open_initiator:type_name -> lnrpc.Initiator
+	6,   // 40: lnrpc.ChannelCloseSummary.close_initiator:type_name -> lnrpc.Initiator
+	79,  // 41: lnrpc.ChannelCloseSummary.resolutions:type_name -> lnrpc.Resolution
+	7,   // 42: lnrpc.Resolution.resolution_type:type_name -> lnrpc.ResolutionType
+	8,   // 43: lnrpc.Resolution.outcome:type_name -> lnrpc.ResolutionOutcome
+	43,  // 44: lnrpc.Resolution.outpoint:type_name -> lnrpc.OutPoint
+	78,  // 45: lnrpc.ClosedChannelsResponse.channels:type_name -> lnrpc.ChannelCloseSummary
+	16,  // 46: lnrpc.Peer.sync_type:type_name -> lnrpc.Peer.SyncType
+	240, // 47: lnrpc.Peer.features:type_name -> lnrpc.Peer.FeaturesEntry
+	83,  // 48: lnrpc.Peer.errors:type_name -> lnrpc.TimestampedError
+	82,  // 49: lnrpc.ListPeersResponse.peers:type_name -> lnrpc.Peer
+	17,  // 50: lnrpc.PeerEvent.type:type_name -> lnrpc.PeerEvent.EventType
+	94,  // 51: lnrpc.GetInfoResponse.chains:type_name -> lnrpc.Chain
+	241, // 52: lnrpc.GetInfoResponse.features:type_name -> lnrpc.GetInfoResponse.FeaturesEntry
+	9,   // 53: lnrpc.GetInfoResponse.graph_cache_status:type_name -> lnrpc.GraphCacheStatus
+	242, // 54: lnrpc.GetDebugInfoResponse.config:type_name -> lnrpc.GetDebugInfoResponse.ConfigEntry
+	42,  // 55: lnrpc.ChannelOpenUpdate.channel_point:type_name -> lnrpc.ChannelPoint
+	96,  // 56: lnrpc.ChannelCloseUpdate.local_close_output:type_name -> lnrpc.CloseOutput
+	96,  // 57: lnrpc.ChannelCloseUpdate.remote_close_output:type_name -> lnrpc.CloseOutput
+	96,  // 58: lnrpc.ChannelCloseUpdate.additional_outputs:type_name -> lnrpc.CloseOutput
+	42,  // 59: lnrpc.CloseChannelRequest.channel_point:type_name -> lnrpc.ChannelPoint
+	100, // 60: lnrpc.CloseStatusUpdate.close_pending:type_name -> lnrpc.PendingUpdate
+	97,  // 61: lnrpc.CloseStatusUpdate.chan_close:type_name -> lnrpc.ChannelCloseUpdate
+	101, // 62: lnrpc.CloseStatusUpdate.close_instant:type_name -> lnrpc.InstantUpdate
+	104, // 63: lnrpc.BatchOpenChannelRequest.channels:type_name -> lnrpc.BatchOpenChannel
+	1,   // 64: lnrpc.BatchOpenChannelRequest.coin_selection_strategy:type_name -> lnrpc.CoinSelectionStrategy
+	3,   // 65: lnrpc.BatchOpenChannel.commitment_type:type_name -> lnrpc.CommitmentType
+	100, // 66: lnrpc.BatchOpenChannelResponse.pending_channels:type_name -> lnrpc.PendingUpdate
+	112, // 67: lnrpc.OpenChannelRequest.funding_shim:type_name -> lnrpc.FundingShim
+	3,   // 68: lnrpc.OpenChannelRequest.commitment_type:type_name -> lnrpc.CommitmentType
+	43,  // 69: lnrpc.OpenChannelRequest.outpoints:type_name -> lnrpc.OutPoint
+	100, // 70: lnrpc.OpenStatusUpdate.chan_pending:type_name -> lnrpc.PendingUpdate
+	95,  // 71: lnrpc.OpenStatusUpdate.chan_open:type_name -> lnrpc.ChannelOpenUpdate
+	102, // 72: lnrpc.OpenStatusUpdate.psbt_fund:type_name -> lnrpc.ReadyForPsbtFunding
+	108, // 73: lnrpc.KeyDescriptor.key_loc:type_name -> lnrpc.KeyLocator
+	42,  // 74: lnrpc.ChanPointShim.chan_point:type_name -> lnrpc.ChannelPoint
+	109, // 75: lnrpc.ChanPointShim.local_key:type_name -> lnrpc.KeyDescriptor
+	110, // 76: lnrpc.FundingShim.chan_point_shim:type_name -> lnrpc.ChanPointShim
+	111, // 77: lnrpc.FundingShim.psbt_shim:type_name -> lnrpc.PsbtShim
+	112, // 78: lnrpc.FundingTransitionMsg.shim_register:type_name -> lnrpc.FundingShim
+	113, // 79: lnrpc.FundingTransitionMsg.shim_cancel:type_name -> lnrpc.FundingShimCancel
+	114, // 80: lnrpc.FundingTransitionMsg.psbt_verify:type_name -> lnrpc.FundingPsbtVerify
+	115, // 81: lnrpc.FundingTransitionMsg.psbt_finalize:type_name -> lnrpc.FundingPsbtFinalize
+	244, // 82: lnrpc.PendingChannelsResponse.pending_open_channels:type_name -> lnrpc.PendingChannelsResponse.PendingOpenChannel
+	247, // 83: lnrpc.PendingChannelsResponse.pending_closing_channels:type_name -> lnrpc.PendingChannelsResponse.ClosedChannel
+	248, // 84: lnrpc.PendingChannelsResponse.pending_force_closing_channels:type_name -> lnrpc.PendingChannelsResponse.ForceClosedChannel
+	245, // 85: lnrpc.PendingChannelsResponse.waiting_close_channels:type_name -> lnrpc.PendingChannelsResponse.WaitingCloseChannel
+	66,  // 86: lnrpc.ChannelCommitUpdate.channel:type_name -> lnrpc.Channel
+	66,  // 87: lnrpc.ChannelEventUpdate.open_channel:type_name -> lnrpc.Channel
+	78,  // 88: lnrpc.ChannelEventUpdate.closed_channel:type_name -> lnrpc.ChannelCloseSummary
+	42,  // 89: lnrpc.ChannelEventUpdate.active_channel:type_name -> lnrpc.ChannelPoint
+	42,  // 90: lnrpc.ChannelEventUpdate.inactive_channel:type_name -> lnrpc.ChannelPoint
+	100, // 91: lnrpc.ChannelEventUpdate.pending_open_channel:type_name -> lnrpc.PendingUpdate
+	42,  // 92: lnrpc.ChannelEventUpdate.fully_resolved_channel:type_name -> lnrpc.ChannelPoint
+	42,  // 93: lnrpc.ChannelEventUpdate.channel_funding_timeout:type_name -> lnrpc.ChannelPoint
+	122, // 94: lnrpc.ChannelEventUpdate.updated_channel:type_name -> lnrpc.ChannelCommitUpdate
+	124, // 95: lnrpc.ChannelEventUpdate.splice_event:type_name -> lnrpc.SpliceEvent
+	19,  // 96: lnrpc.ChannelEventUpdate.type:type_name -> lnrpc.ChannelEventUpdate.UpdateType
+	249, // 97: lnrpc.WalletBalanceResponse.account_balance:type_name -> lnrpc.WalletBalanceResponse.AccountBalanceEntry
+	128, // 98: lnrpc.ChannelBalanceResponse.local_balance:type_name -> lnrpc.Amount
+	128, // 99: lnrpc.ChannelBalanceResponse.remote_balance:type_name -> lnrpc.Amount
+	128, // 100: lnrpc.ChannelBalanceResponse.unsettled_local_balance:type_name -> lnrpc.Amount
+	128, // 101: lnrpc.ChannelBalanceResponse.unsettled_remote_balance:type_name -> lnrpc.Amount
+	128, // 102: lnrpc.ChannelBalanceResponse.pending_open_local_balance:type_name -> lnrpc.Amount
+	128, // 103: lnrpc.ChannelBalanceResponse.pending_open_remote_balance:type_name -> lnrpc.Amount
+	39,  // 104: lnrpc.QueryRoutesRequest.fee_limit:type_name -> lnrpc.FeeLimit
+	133, // 105: lnrpc.QueryRoutesRequest.ignored_edges:type_name -> lnrpc.EdgeLocator
+	132, // 106: lnrpc.QueryRoutesRequest.ignored_pairs:type_name -> lnrpc.NodePair
+	250, // 107: lnrpc.QueryRoutesRequest.dest_custom_records:type_name -> lnrpc.QueryRoutesRequest.DestCustomRecordsEntry
+	163, // 108: lnrpc.QueryRoutesRequest.route_hints:type_name -> lnrpc.RouteHint
+	164, // 109: lnrpc.QueryRoutesRequest.blinded_payment_paths:type_name -> lnrpc.BlindedPaymentPath
+	13,  // 110: lnrpc.QueryRoutesRequest.dest_features:type_name -> lnrpc.FeatureBit
+	138, // 111: lnrpc.QueryRoutesResponse.routes:type_name -> lnrpc.Route
+	136, // 112: lnrpc.Hop.mpp_record:type_name -> lnrpc.MPPRecord
+	137, // 113: lnrpc.Hop.amp_record:type_name -> lnrpc.AMPRecord
+	251, // 114: lnrpc.Hop.custom_records:type_name -> lnrpc.Hop.CustomRecordsEntry
+	135, // 115: lnrpc.Route.hops:type_name -> lnrpc.Hop
+	141, // 116: lnrpc.NodeInfo.node:type_name -> lnrpc.LightningNode
+	145, // 117: lnrpc.NodeInfo.channels:type_name -> lnrpc.ChannelEdge
+	142, // 118: lnrpc.LightningNode.addresses:type_name -> lnrpc.NodeAddress
+	252, // 119: lnrpc.LightningNode.features:type_name -> lnrpc.LightningNode.FeaturesEntry
+	253, // 120: lnrpc.LightningNode.custom_records:type_name -> lnrpc.LightningNode.CustomRecordsEntry
+	254, // 121: lnrpc.RoutingPolicy.custom_records:type_name -> lnrpc.RoutingPolicy.CustomRecordsEntry
+	143, // 122: lnrpc.ChannelEdge.node1_policy:type_name -> lnrpc.RoutingPolicy
+	143, // 123: lnrpc.ChannelEdge.node2_policy:type_name -> lnrpc.RoutingPolicy
+	255, // 124: lnrpc.ChannelEdge.custom_records:type_name -> lnrpc.ChannelEdge.CustomRecordsEntry
+	144, // 125: lnrpc.ChannelEdge.auth_proof:type_name -> lnrpc.ChannelAuthProof
+	141, // 126: lnrpc.ChannelGraph.nodes:type_name -> lnrpc.LightningNode
+	145, // 127: lnrpc.ChannelGraph.edges:type_name -> lnrpc.ChannelEdge
+	10,  // 128: lnrpc.NodeMetricsRequest.types:type_name -> lnrpc.NodeMetricType
+	256, // 129: lnrpc.NodeMetricsResponse.betweenness_centrality:type_name -> lnrpc.NodeMetricsResponse.BetweennessCentralityEntry
+	158, // 130: lnrpc.GraphTopologyUpdate.node_updates:type_name -> lnrpc.NodeUpdate
+	159, // 131: lnrpc.GraphTopologyUpdate.channel_updates:type_name -> lnrpc.ChannelEdgeUpdate
+	160, // 132: lnrpc.GraphTopologyUpdate.closed_chans:type_name -> lnrpc.ClosedChannelUpdate
+	142, // 133: lnrpc.NodeUpdate.node_addresses:type_name -> lnrpc.NodeAddress
+	257, // 134: lnrpc.NodeUpdate.features:type_name -> lnrpc.NodeUpdate.FeaturesEntry
+	42,  // 135: lnrpc.ChannelEdgeUpdate.chan_point:type_name -> lnrpc.ChannelPoint
+	143, // 136: lnrpc.ChannelEdgeUpdate.routing_policy:type_name -> lnrpc.RoutingPolicy
+	42,  // 137: lnrpc.ClosedChannelUpdate.chan_point:type_name -> lnrpc.ChannelPoint
+	161, // 138: lnrpc.RouteHint.hop_hints:type_name -> lnrpc.HopHint
+	165, // 139: lnrpc.BlindedPaymentPath.blinded_path:type_name -> lnrpc.BlindedPath
+	13,  // 140: lnrpc.BlindedPaymentPath.features:type_name -> lnrpc.FeatureBit
+	166, // 141: lnrpc.BlindedPath.blinded_hops:type_name -> lnrpc.BlindedHop
+	11,  // 142: lnrpc.AMPInvoiceState.state:type_name -> lnrpc.InvoiceHTLCState
+	163, // 143: lnrpc.Invoice.route_hints:type_name -> lnrpc.RouteHint
+	20,  // 144: lnrpc.Invoice.state:type_name -> lnrpc.Invoice.InvoiceState
+	170, // 145: lnrpc.Invoice.htlcs:type_name -> lnrpc.InvoiceHTLC
+	258, // 146: lnrpc.Invoice.features:type_name -> lnrpc.Invoice.FeaturesEntry
+	259, // 147: lnrpc.Invoice.amp_invoice_state:type_name -> lnrpc.Invoice.AmpInvoiceStateEntry
+	169, // 148: lnrpc.Invoice.blinded_path_config:type_name -> lnrpc.BlindedPathConfig
+	11,  // 149: lnrpc.InvoiceHTLC.state:type_name -> lnrpc.InvoiceHTLCState
+	260, // 150: lnrpc.InvoiceHTLC.custom_records:type_name -> lnrpc.InvoiceHTLC.CustomRecordsEntry
+	171, // 151: lnrpc.InvoiceHTLC.amp:type_name -> lnrpc.AMP
+	168, // 152: lnrpc.ListInvoiceResponse.invoices:type_name -> lnrpc.Invoice
+	21,  // 153: lnrpc.Payment.status:type_name -> lnrpc.Payment.PaymentStatus
+	180, // 154: lnrpc.Payment.htlcs:type_name -> lnrpc.HTLCAttempt
+	12,  // 155: lnrpc.Payment.failure_reason:type_name -> lnrpc.PaymentFailureReason
+	261, // 156: lnrpc.Payment.first_hop_custom_records:type_name -> lnrpc.Payment.FirstHopCustomRecordsEntry
+	22,  // 157: lnrpc.HTLCAttempt.status:type_name -> lnrpc.HTLCAttempt.HTLCStatus
+	138, // 158: lnrpc.HTLCAttempt.route:type_name -> lnrpc.Route
+	224, // 159: lnrpc.HTLCAttempt.failure:type_name -> lnrpc.Failure
+	179, // 160: lnrpc.ListPaymentsResponse.payments:type_name -> lnrpc.Payment
+	42,  // 161: lnrpc.AbandonChannelRequest.channel_point:type_name -> lnrpc.ChannelPoint
+	163, // 162: lnrpc.PayReq.route_hints:type_name -> lnrpc.RouteHint
+	262, // 163: lnrpc.PayReq.features:type_name -> lnrpc.PayReq.FeaturesEntry
+	164, // 164: lnrpc.PayReq.blinded_paths:type_name -> lnrpc.BlindedPaymentPath
+	195, // 165: lnrpc.FeeReportResponse.channel_fees:type_name -> lnrpc.ChannelFeeReport
+	42,  // 166: lnrpc.PolicyUpdateRequest.chan_point:type_name -> lnrpc.ChannelPoint
+	197, // 167: lnrpc.PolicyUpdateRequest.inbound_fee:type_name -> lnrpc.InboundFee
+	43,  // 168: lnrpc.FailedUpdate.outpoint:type_name -> lnrpc.OutPoint
+	14,  // 169: lnrpc.FailedUpdate.reason:type_name -> lnrpc.UpdateFailure
+	199, // 170: lnrpc.PolicyUpdateResponse.failed_updates:type_name -> lnrpc.FailedUpdate
+	202, // 171: lnrpc.ForwardingHistoryResponse.forwarding_events:type_name -> lnrpc.ForwardingEvent
+	42,  // 172: lnrpc.ExportChannelBackupRequest.chan_point:type_name -> lnrpc.ChannelPoint
+	42,  // 173: lnrpc.ChannelBackup.chan_point:type_name -> lnrpc.ChannelPoint
+	42,  // 174: lnrpc.MultiChanBackup.chan_points:type_name -> lnrpc.ChannelPoint
+	209, // 175: lnrpc.ChanBackupSnapshot.single_chan_backups:type_name -> lnrpc.ChannelBackups
+	206, // 176: lnrpc.ChanBackupSnapshot.multi_chan_backup:type_name -> lnrpc.MultiChanBackup
+	205, // 177: lnrpc.ChannelBackups.chan_backups:type_name -> lnrpc.ChannelBackup
+	209, // 178: lnrpc.RestoreChanBackupRequest.chan_backups:type_name -> lnrpc.ChannelBackups
+	214, // 179: lnrpc.BakeMacaroonRequest.permissions:type_name -> lnrpc.MacaroonPermission
+	214, // 180: lnrpc.MacaroonPermissionList.permissions:type_name -> lnrpc.MacaroonPermission
+	263, // 181: lnrpc.ListPermissionsResponse.method_permissions:type_name -> lnrpc.ListPermissionsResponse.MethodPermissionsEntry
+	23,  // 182: lnrpc.Failure.code:type_name -> lnrpc.Failure.FailureCode
+	225, // 183: lnrpc.Failure.channel_update:type_name -> lnrpc.ChannelUpdate
+	227, // 184: lnrpc.MacaroonId.ops:type_name -> lnrpc.Op
+	214, // 185: lnrpc.CheckMacPermRequest.permissions:type_name -> lnrpc.MacaroonPermission
+	232, // 186: lnrpc.RPCMiddlewareRequest.stream_auth:type_name -> lnrpc.StreamAuth
+	233, // 187: lnrpc.RPCMiddlewareRequest.request:type_name -> lnrpc.RPCMessage
+	233, // 188: lnrpc.RPCMiddlewareRequest.response:type_name -> lnrpc.RPCMessage
+	264, // 189: lnrpc.RPCMiddlewareRequest.metadata_pairs:type_name -> lnrpc.RPCMiddlewareRequest.MetadataPairsEntry
+	235, // 190: lnrpc.RPCMiddlewareResponse.register:type_name -> lnrpc.MiddlewareRegistration
+	236, // 191: lnrpc.RPCMiddlewareResponse.feedback:type_name -> lnrpc.InterceptFeedback
+	193, // 192: lnrpc.Peer.FeaturesEntry.value:type_name -> lnrpc.Feature
+	193, // 193: lnrpc.GetInfoResponse.FeaturesEntry.value:type_name -> lnrpc.Feature
+	6,   // 194: lnrpc.PendingChannelsResponse.PendingChannel.initiator:type_name -> lnrpc.Initiator
+	3,   // 195: lnrpc.PendingChannelsResponse.PendingChannel.commitment_type:type_name -> lnrpc.CommitmentType
+	243, // 196: lnrpc.PendingChannelsResponse.PendingOpenChannel.channel:type_name -> lnrpc.PendingChannelsResponse.PendingChannel
+	243, // 197: lnrpc.PendingChannelsResponse.WaitingCloseChannel.channel:type_name -> lnrpc.PendingChannelsResponse.PendingChannel
+	246, // 198: lnrpc.PendingChannelsResponse.WaitingCloseChannel.commitments:type_name -> lnrpc.PendingChannelsResponse.Commitments
+	243, // 199: lnrpc.PendingChannelsResponse.ClosedChannel.channel:type_name -> lnrpc.PendingChannelsResponse.PendingChannel
+	243, // 200: lnrpc.PendingChannelsResponse.ForceClosedChannel.channel:type_name -> lnrpc.PendingChannelsResponse.PendingChannel
+	118, // 201: lnrpc.PendingChannelsResponse.ForceClosedChannel.pending_htlcs:type_name -> lnrpc.PendingHTLC
+	18,  // 202: lnrpc.PendingChannelsResponse.ForceClosedChannel.anchor:type_name -> lnrpc.PendingChannelsResponse.ForceClosedChannel.AnchorState
+	125, // 203: lnrpc.WalletBalanceResponse.AccountBalanceEntry.value:type_name -> lnrpc.WalletAccountBalance
+	193, // 204: lnrpc.LightningNode.FeaturesEntry.value:type_name -> lnrpc.Feature
+	150, // 205: lnrpc.NodeMetricsResponse.BetweennessCentralityEntry.value:type_name -> lnrpc.FloatMetric
+	193, // 206: lnrpc.NodeUpdate.FeaturesEntry.value:type_name -> lnrpc.Feature
+	193, // 207: lnrpc.Invoice.FeaturesEntry.value:type_name -> lnrpc.Feature
+	167, // 208: lnrpc.Invoice.AmpInvoiceStateEntry.value:type_name -> lnrpc.AMPInvoiceState
+	193, // 209: lnrpc.PayReq.FeaturesEntry.value:type_name -> lnrpc.Feature
+	221, // 210: lnrpc.ListPermissionsResponse.MethodPermissionsEntry.value:type_name -> lnrpc.MacaroonPermissionList
+	231, // 211: lnrpc.RPCMiddlewareRequest.MetadataPairsEntry.value:type_name -> lnrpc.MetadataValues
+	126, // 212: lnrpc.Lightning.WalletBalance:input_type -> lnrpc.WalletBalanceRequest
+	129, // 213: lnrpc.Lightning.ChannelBalance:input_type -> lnrpc.ChannelBalanceRequest
+	37,  // 214: lnrpc.Lightning.GetTransactions:input_type -> lnrpc.GetTransactionsRequest
+	46,  // 215: lnrpc.Lightning.EstimateFee:input_type -> lnrpc.EstimateFeeRequest
+	50,  // 216: lnrpc.Lightning.SendCoins:input_type -> lnrpc.SendCoinsRequest
+	52,  // 217: lnrpc.Lightning.ListUnspent:input_type -> lnrpc.ListUnspentRequest
+	37,  // 218: lnrpc.Lightning.SubscribeTransactions:input_type -> lnrpc.GetTransactionsRequest
+	48,  // 219: lnrpc.Lightning.SendMany:input_type -> lnrpc.SendManyRequest
+	54,  // 220: lnrpc.Lightning.NewAddress:input_type -> lnrpc.NewAddressRequest
+	56,  // 221: lnrpc.Lightning.SignMessage:input_type -> lnrpc.SignMessageRequest
+	58,  // 222: lnrpc.Lightning.VerifyMessage:input_type -> lnrpc.VerifyMessageRequest
+	60,  // 223: lnrpc.Lightning.ConnectPeer:input_type -> lnrpc.ConnectPeerRequest
+	62,  // 224: lnrpc.Lightning.DisconnectPeer:input_type -> lnrpc.DisconnectPeerRequest
+	84,  // 225: lnrpc.Lightning.ListPeers:input_type -> lnrpc.ListPeersRequest
+	86,  // 226: lnrpc.Lightning.SubscribePeerEvents:input_type -> lnrpc.PeerEventSubscription
+	88,  // 227: lnrpc.Lightning.GetInfo:input_type -> lnrpc.GetInfoRequest
+	90,  // 228: lnrpc.Lightning.GetDebugInfo:input_type -> lnrpc.GetDebugInfoRequest
+	92,  // 229: lnrpc.Lightning.GetRecoveryInfo:input_type -> lnrpc.GetRecoveryInfoRequest
+	119, // 230: lnrpc.Lightning.PendingChannels:input_type -> lnrpc.PendingChannelsRequest
+	73,  // 231: lnrpc.Lightning.ListChannels:input_type -> lnrpc.ListChannelsRequest
+	121, // 232: lnrpc.Lightning.SubscribeChannelEvents:input_type -> lnrpc.ChannelEventSubscription
+	80,  // 233: lnrpc.Lightning.ClosedChannels:input_type -> lnrpc.ClosedChannelsRequest
+	106, // 234: lnrpc.Lightning.OpenChannelSync:input_type -> lnrpc.OpenChannelRequest
+	106, // 235: lnrpc.Lightning.OpenChannel:input_type -> lnrpc.OpenChannelRequest
+	103, // 236: lnrpc.Lightning.BatchOpenChannel:input_type -> lnrpc.BatchOpenChannelRequest
+	116, // 237: lnrpc.Lightning.FundingStateStep:input_type -> lnrpc.FundingTransitionMsg
+	41,  // 238: lnrpc.Lightning.ChannelAcceptor:input_type -> lnrpc.ChannelAcceptResponse
+	98,  // 239: lnrpc.Lightning.CloseChannel:input_type -> lnrpc.CloseChannelRequest
+	69,  // 240: lnrpc.Lightning.EstimateSplice:input_type -> lnrpc.EstimateSpliceRequest
+	71,  // 241: lnrpc.Lightning.SpliceChannel:input_type -> lnrpc.SpliceChannelRequest
+	187, // 242: lnrpc.Lightning.AbandonChannel:input_type -> lnrpc.AbandonChannelRequest
+	168, // 243: lnrpc.Lightning.AddInvoice:input_type -> lnrpc.Invoice
+	174, // 244: lnrpc.Lightning.ListInvoices:input_type -> lnrpc.ListInvoiceRequest
+	173, // 245: lnrpc.Lightning.LookupInvoice:input_type -> lnrpc.PaymentHash
+	176, // 246: lnrpc.Lightning.SubscribeInvoices:input_type -> lnrpc.InvoiceSubscription
+	177, // 247: lnrpc.Lightning.DeleteCanceledInvoice:input_type -> lnrpc.DelCanceledInvoiceReq
+	191, // 248: lnrpc.Lightning.DecodePayReq:input_type -> lnrpc.PayReqString
+	181, // 249: lnrpc.Lightning.ListPayments:input_type -> lnrpc.ListPaymentsRequest
+	183, // 250: lnrpc.Lightning.DeletePayment:input_type -> lnrpc.DeletePaymentRequest
+	184, // 251: lnrpc.Lightning.DeleteAllPayments:input_type -> lnrpc.DeleteAllPaymentsRequest
+	146, // 252: lnrpc.Lightning.DescribeGraph:input_type -> lnrpc.ChannelGraphRequest
+	148, // 253: lnrpc.Lightning.GetNodeMetrics:input_type -> lnrpc.NodeMetricsRequest
+	151, // 254: lnrpc.Lightning.GetChanInfo:input_type -> lnrpc.ChanInfoRequest
+	139, // 255: lnrpc.Lightning.GetNodeInfo:input_type -> lnrpc.NodeInfoRequest
+	131, // 256: lnrpc.Lightning.QueryRoutes:input_type -> lnrpc.QueryRoutesRequest
+	152, // 257: lnrpc.Lightning.GetNetworkInfo:input_type -> lnrpc.NetworkInfoRequest
+	154, // 258: lnrpc.Lightning.StopDaemon:input_type -> lnrpc.StopRequest
+	156, // 259: lnrpc.Lightning.SubscribeChannelGraph:input_type -> lnrpc.GraphTopologySubscription
+	189, // 260: lnrpc.Lightning.DebugLevel:input_type -> lnrpc.DebugLevelRequest
+	194, // 261: lnrpc.Lightning.FeeReport:input_type -> lnrpc.FeeReportRequest
+	198, // 262: lnrpc.Lightning.UpdateChannelPolicy:input_type -> lnrpc.PolicyUpdateRequest
+	201, // 263: lnrpc.Lightning.ForwardingHistory:input_type -> lnrpc.ForwardingHistoryRequest
+	204, // 264: lnrpc.Lightning.ExportChannelBackup:input_type -> lnrpc.ExportChannelBackupRequest
+	207, // 265: lnrpc.Lightning.ExportAllChannelBackups:input_type -> lnrpc.ChanBackupExportRequest
+	208, // 266: lnrpc.Lightning.VerifyChanBackup:input_type -> lnrpc.ChanBackupSnapshot
+	210, // 267: lnrpc.Lightning.RestoreChannelBackups:input_type -> lnrpc.RestoreChanBackupRequest
+	212, // 268: lnrpc.Lightning.SubscribeChannelBackups:input_type -> lnrpc.ChannelBackupSubscription
+	215, // 269: lnrpc.Lightning.BakeMacaroon:input_type -> lnrpc.BakeMacaroonRequest
+	217, // 270: lnrpc.Lightning.ListMacaroonIDs:input_type -> lnrpc.ListMacaroonIDsRequest
+	219, // 271: lnrpc.Lightning.DeleteMacaroonID:input_type -> lnrpc.DeleteMacaroonIDRequest
+	222, // 272: lnrpc.Lightning.ListPermissions:input_type -> lnrpc.ListPermissionsRequest
+	228, // 273: lnrpc.Lightning.CheckMacaroonPermissions:input_type -> lnrpc.CheckMacPermRequest
+	234, // 274: lnrpc.Lightning.RegisterRPCMiddleware:input_type -> lnrpc.RPCMiddlewareResponse
+	28,  // 275: lnrpc.Lightning.SendCustomMessage:input_type -> lnrpc.SendCustomMessageRequest
+	26,  // 276: lnrpc.Lightning.SubscribeCustomMessages:input_type -> lnrpc.SubscribeCustomMessagesRequest
+	32,  // 277: lnrpc.Lightning.SendOnionMessage:input_type -> lnrpc.SendOnionMessageRequest
+	30,  // 278: lnrpc.Lightning.SubscribeOnionMessages:input_type -> lnrpc.SubscribeOnionMessagesRequest
+	76,  // 279: lnrpc.Lightning.ListAliases:input_type -> lnrpc.ListAliasesRequest
+	24,  // 280: lnrpc.Lightning.LookupHtlcResolution:input_type -> lnrpc.LookupHtlcResolutionRequest
+	127, // 281: lnrpc.Lightning.WalletBalance:output_type -> lnrpc.WalletBalanceResponse
+	130, // 282: lnrpc.Lightning.ChannelBalance:output_type -> lnrpc.ChannelBalanceResponse
+	38,  // 283: lnrpc.Lightning.GetTransactions:output_type -> lnrpc.TransactionDetails
+	47,  // 284: lnrpc.Lightning.EstimateFee:output_type -> lnrpc.EstimateFeeResponse
+	51,  // 285: lnrpc.Lightning.SendCoins:output_type -> lnrpc.SendCoinsResponse
+	53,  // 286: lnrpc.Lightning.ListUnspent:output_type -> lnrpc.ListUnspentResponse
+	36,  // 287: lnrpc.Lightning.SubscribeTransactions:output_type -> lnrpc.Transaction
+	49,  // 288: lnrpc.Lightning.SendMany:output_type -> lnrpc.SendManyResponse
+	55,  // 289: lnrpc.Lightning.NewAddress:output_type -> lnrpc.NewAddressResponse
+	57,  // 290: lnrpc.Lightning.SignMessage:output_type -> lnrpc.SignMessageResponse
+	59,  // 291: lnrpc.Lightning.VerifyMessage:output_type -> lnrpc.VerifyMessageResponse
+	61,  // 292: lnrpc.Lightning.ConnectPeer:output_type -> lnrpc.ConnectPeerResponse
+	63,  // 293: lnrpc.Lightning.DisconnectPeer:output_type -> lnrpc.DisconnectPeerResponse
+	85,  // 294: lnrpc.Lightning.ListPeers:output_type -> lnrpc.ListPeersResponse
+	87,  // 295: lnrpc.Lightning.SubscribePeerEvents:output_type -> lnrpc.PeerEvent
+	89,  // 296: lnrpc.Lightning.GetInfo:output_type -> lnrpc.GetInfoResponse
+	91,  // 297: lnrpc.Lightning.GetDebugInfo:output_type -> lnrpc.GetDebugInfoResponse
+	93,  // 298: lnrpc.Lightning.GetRecoveryInfo:output_type -> lnrpc.GetRecoveryInfoResponse
+	120, // 299: lnrpc.Lightning.PendingChannels:output_type -> lnrpc.PendingChannelsResponse
+	74,  // 300: lnrpc.Lightning.ListChannels:output_type -> lnrpc.ListChannelsResponse
+	123, // 301: lnrpc.Lightning.SubscribeChannelEvents:output_type -> lnrpc.ChannelEventUpdate
+	81,  // 302: lnrpc.Lightning.ClosedChannels:output_type -> lnrpc.ClosedChannelsResponse
+	42,  // 303: lnrpc.Lightning.OpenChannelSync:output_type -> lnrpc.ChannelPoint
+	107, // 304: lnrpc.Lightning.OpenChannel:output_type -> lnrpc.OpenStatusUpdate
+	105, // 305: lnrpc.Lightning.BatchOpenChannel:output_type -> lnrpc.BatchOpenChannelResponse
+	117, // 306: lnrpc.Lightning.FundingStateStep:output_type -> lnrpc.FundingStateStepResp
+	40,  // 307: lnrpc.Lightning.ChannelAcceptor:output_type -> lnrpc.ChannelAcceptRequest
+	99,  // 308: lnrpc.Lightning.CloseChannel:output_type -> lnrpc.CloseStatusUpdate
+	70,  // 309: lnrpc.Lightning.EstimateSplice:output_type -> lnrpc.EstimateSpliceResponse
+	72,  // 310: lnrpc.Lightning.SpliceChannel:output_type -> lnrpc.SpliceUpdate
+	188, // 311: lnrpc.Lightning.AbandonChannel:output_type -> lnrpc.AbandonChannelResponse
+	172, // 312: lnrpc.Lightning.AddInvoice:output_type -> lnrpc.AddInvoiceResponse
+	175, // 313: lnrpc.Lightning.ListInvoices:output_type -> lnrpc.ListInvoiceResponse
+	168, // 314: lnrpc.Lightning.LookupInvoice:output_type -> lnrpc.Invoice
+	168, // 315: lnrpc.Lightning.SubscribeInvoices:output_type -> lnrpc.Invoice
+	178, // 316: lnrpc.Lightning.DeleteCanceledInvoice:output_type -> lnrpc.DelCanceledInvoiceResp
+	192, // 317: lnrpc.Lightning.DecodePayReq:output_type -> lnrpc.PayReq
+	182, // 318: lnrpc.Lightning.ListPayments:output_type -> lnrpc.ListPaymentsResponse
+	185, // 319: lnrpc.Lightning.DeletePayment:output_type -> lnrpc.DeletePaymentResponse
+	186, // 320: lnrpc.Lightning.DeleteAllPayments:output_type -> lnrpc.DeleteAllPaymentsResponse
+	147, // 321: lnrpc.Lightning.DescribeGraph:output_type -> lnrpc.ChannelGraph
+	149, // 322: lnrpc.Lightning.GetNodeMetrics:output_type -> lnrpc.NodeMetricsResponse
+	145, // 323: lnrpc.Lightning.GetChanInfo:output_type -> lnrpc.ChannelEdge
+	140, // 324: lnrpc.Lightning.GetNodeInfo:output_type -> lnrpc.NodeInfo
+	134, // 325: lnrpc.Lightning.QueryRoutes:output_type -> lnrpc.QueryRoutesResponse
+	153, // 326: lnrpc.Lightning.GetNetworkInfo:output_type -> lnrpc.NetworkInfo
+	155, // 327: lnrpc.Lightning.StopDaemon:output_type -> lnrpc.StopResponse
+	157, // 328: lnrpc.Lightning.SubscribeChannelGraph:output_type -> lnrpc.GraphTopologyUpdate
+	190, // 329: lnrpc.Lightning.DebugLevel:output_type -> lnrpc.DebugLevelResponse
+	196, // 330: lnrpc.Lightning.FeeReport:output_type -> lnrpc.FeeReportResponse
+	200, // 331: lnrpc.Lightning.UpdateChannelPolicy:output_type -> lnrpc.PolicyUpdateResponse
+	203, // 332: lnrpc.Lightning.ForwardingHistory:output_type -> lnrpc.ForwardingHistoryResponse
+	205, // 333: lnrpc.Lightning.ExportChannelBackup:output_type -> lnrpc.ChannelBackup
+	208, // 334: lnrpc.Lightning.ExportAllChannelBackups:output_type -> lnrpc.ChanBackupSnapshot
+	213, // 335: lnrpc.Lightning.VerifyChanBackup:output_type -> lnrpc.VerifyChanBackupResponse
+	211, // 336: lnrpc.Lightning.RestoreChannelBackups:output_type -> lnrpc.RestoreBackupResponse
+	208, // 337: lnrpc.Lightning.SubscribeChannelBackups:output_type -> lnrpc.ChanBackupSnapshot
+	216, // 338: lnrpc.Lightning.BakeMacaroon:output_type -> lnrpc.BakeMacaroonResponse
+	218, // 339: lnrpc.Lightning.ListMacaroonIDs:output_type -> lnrpc.ListMacaroonIDsResponse
+	220, // 340: lnrpc.Lightning.DeleteMacaroonID:output_type -> lnrpc.DeleteMacaroonIDResponse
+	223, // 341: lnrpc.Lightning.ListPermissions:output_type -> lnrpc.ListPermissionsResponse
+	229, // 342: lnrpc.Lightning.CheckMacaroonPermissions:output_type -> lnrpc.CheckMacPermResponse
+	230, // 343: lnrpc.Lightning.RegisterRPCMiddleware:output_type -> lnrpc.RPCMiddlewareRequest
+	29,  // 344: lnrpc.Lightning.SendCustomMessage:output_type -> lnrpc.SendCustomMessageResponse
+	27,  // 345: lnrpc.Lightning.SubscribeCustomMessages:output_type -> lnrpc.CustomMessage
+	33,  // 346: lnrpc.Lightning.SendOnionMessage:output_type -> lnrpc.SendOnionMessageResponse
+	31,  // 347: lnrpc.Lightning.SubscribeOnionMessages:output_type -> lnrpc.OnionMessageUpdate
+	77,  // 348: lnrpc.Lightning.ListAliases:output_type -> lnrpc.ListAliasesResponse
+	25,  // 349: lnrpc.Lightning.LookupHtlcResolution:output_type -> lnrpc.LookupHtlcResolutionResponse
+	281, // [281:350] is the sub-list for method output_type
+	212, // [212:281] is the sub-list for method input_type
+	212, // [212:212] is the sub-list for extension type_name
+	212, // [212:212] is the sub-list for extension extendee
+	0,   // [0:212] is the sub-list for field type_name
 }
 
 func init() { file_lightning_proto_init() }
@@ -22542,7 +22638,7 @@ func file_lightning_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lightning_proto_rawDesc), len(file_lightning_proto_rawDesc)),
-			NumEnums:      23,
+			NumEnums:      24,
 			NumMessages:   241,
 			NumExtensions: 0,
 			NumServices:   1,

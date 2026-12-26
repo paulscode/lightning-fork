@@ -551,8 +551,12 @@ after the fee. `--utxo` (repeatable; `outpoints` in the RPC) limits the
 coins a splice in may spend to those: the amount comes from them, or with
 `--max` all of them go in. The coins left out count towards what the
 wallet keeps for fee-bumping its anchor channels' closes, so the chosen ones
-needn't keep it back themselves. Without `--addr` funds moved out go to a new address of
-the wallet; a channel opened with a close address only moves funds there.
+needn't keep it back themselves. Change from a splice in goes to a new P2WKH
+change address of the wallet, or a P2TR one with `--change_type=p2tr`
+(`change_type` in the RPC); the estimate weighs a change output of that type
+and says which in `change_type`. Without `--addr` funds moved out go to a new
+address of the wallet; a channel opened with a close address only moves funds
+there.
 The amount moved out is what arrives; the fee comes from this node's side
 of the channel. `lncli listchannels` shows a splice in progress as
 `pending_splice` (its state, confirmations and lock depth, the relay

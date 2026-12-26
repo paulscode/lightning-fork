@@ -47,6 +47,35 @@ type Request struct {
 	// Outpoints, for funds in, are the only coins the splice may spend
 	// (coin control); empty, the wallet chooses among all of them.
 	Outpoints []wire.OutPoint
+
+	// Change is the address type of the change of funds in.
+	Change ChangeType
+}
+
+// ChangeType is the address type of a splice's change.
+type ChangeType uint8
+
+const (
+	// ChangeDefault leaves the type to the node: P2WKH.
+	ChangeDefault ChangeType = iota
+
+	// ChangeP2WKH asks for a P2WKH change address.
+	ChangeP2WKH
+
+	// ChangeP2TR asks for a P2TR change address.
+	ChangeP2TR
+)
+
+// String names the type as the RPC reports it.
+func (t ChangeType) String() string {
+	switch t {
+	case ChangeP2TR:
+		return "p2tr"
+	case ChangeP2WKH:
+		return "p2wkh"
+	default:
+		return "default"
+	}
 }
 
 // State is a splice's progress as reported to whoever started it.
@@ -224,7 +253,7 @@ func (m *Machine) prepareFunds(a *active, req Request) error {
 
 	switch req.Direction {
 	case DirectionIn:
-		changeScript, err := m.cfg.ChangeScript()
+		changeScript, err := m.cfg.ChangeScript(req.Change)
 		if err != nil {
 			return refused(codeInternal, "%v", err)
 		}

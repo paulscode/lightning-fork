@@ -1788,6 +1788,18 @@ enum SpliceDirection {
     SPLICE_OUT = 1;
 }
 
+// The address type of a splice in's change.
+enum SpliceChangeType {
+    // The node's choice: P2WKH.
+    SPLICE_CHANGE_DEFAULT = 0;
+
+    // A P2WKH change address.
+    SPLICE_CHANGE_P2WKH = 1;
+
+    // A P2TR change address.
+    SPLICE_CHANGE_P2TR = 2;
+}
+
 message EstimateSpliceRequest {
     // The channel, by its current or original channel point.
     ChannelPoint channel_point = 1;
@@ -1822,6 +1834,12 @@ message EstimateSpliceRequest {
     never coinbase outputs. Empty: the wallet chooses.
     */
     repeated OutPoint outpoints = 8;
+
+    /*
+    For SPLICE_IN, the address type of the change, if there is any. The
+    estimate weighs a change output of that type.
+    */
+    SpliceChangeType change_type = 10;
 }
 
 message EstimateSpliceResponse {
@@ -1879,6 +1897,12 @@ message EstimateSpliceResponse {
     Channel.splice_status's values.
     */
     string refusal_code = 15;
+
+    /*
+    For SPLICE_IN, the address type of the change the splice would make:
+    "p2wkh" or "p2tr".
+    */
+    string change_type = 18;
 }
 
 message SpliceChannelRequest {
@@ -1918,6 +1942,9 @@ message SpliceChannelRequest {
     never coinbase outputs. Empty: the wallet chooses.
     */
     repeated OutPoint outpoints = 9;
+
+    // As in EstimateSpliceRequest.
+    SpliceChangeType change_type = 11;
 }
 
 message SpliceUpdate {
