@@ -1,8 +1,10 @@
 package tor
 
 import (
+	"bufio"
 	"errors"
 	"io"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"testing"
@@ -228,6 +230,52 @@ func TestPrepareAddOnion(t *testing.T) {
 				"Port=9735,9735 ",
 			expectedErr: nil,
 		},
+		{
+			name:            "all DoS defenses",
+			targetIPAddress: "127.0.0.1",
+			cfg: AddOnionConfig{
+				VirtualPort: 9735,
+				DoS: DoSConfig{
+					PoW:                    true,
+					PoWQueueRate:           100,
+					PoWQueueBurst:          1000,
+					MaxStreams:             200,
+					MaxStreamsCloseCircuit: true,
+				},
+			},
+			expectedCmd: "ADD_ONION NEW:ED25519-V3 " +
+				"Flags=MaxStreamsCloseCircuit " +
+				"MaxStreams=200 PoWDefensesEnabled=1 " +
+				"PoWQueueRate=100 PoWQueueBurst=1000 " +
+				"Port=9735,127.0.0.1:9735 ",
+			expectedErr: nil,
+		},
+		{
+			name:            "PoW with Tor's default queue",
+			targetIPAddress: "",
+			cfg: AddOnionConfig{
+				VirtualPort: 9911,
+				DoS:         DoSConfig{PoW: true},
+			},
+			expectedCmd: "ADD_ONION NEW:ED25519-V3 " +
+				"PoWDefensesEnabled=1 Port=9911,9911 ",
+			expectedErr: nil,
+		},
+		{
+			name:            "queue settings ignored without PoW",
+			targetIPAddress: "",
+			cfg: AddOnionConfig{
+				VirtualPort: 9735,
+				DoS: DoSConfig{
+					PoWQueueRate:  100,
+					PoWQueueBurst: 1000,
+					MaxStreams:    10,
+				},
+			},
+			expectedCmd: "ADD_ONION NEW:ED25519-V3 " +
+				"MaxStreams=10 Port=9735,9735 ",
+			expectedErr: nil,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -306,4 +354,84 @@ func (legacyV2Decrypter) DecryptPayloadFromReader(_ io.Reader) ([]byte,
 	error) {
 
 	return []byte("RSA1024:legacy-v2-key-bytes"), nil
+}
+
+// TestAddOnionPoWFallback checks that AddOnion retries without the
+// proof-of-work keywords when the Tor daemon rejects them, and that it keeps
+// the other DoS defenses in the retried command.
+func TestAddOnionPoWFallback(t *testing.T) {
+	t.Parallel()
+
+	proxy := createTestProxy(t)
+	t.Cleanup(proxy.cleanUp)
+
+	c := &Controller{conn: proxy.clientConn, version: "0.4.8.10"}
+	cfg := AddOnionConfig{
+		VirtualPort: 9735,
+		DoS: DoSConfig{
+			PoW:                    true,
+			MaxStreams:             200,
+			MaxStreamsCloseCircuit: true,
+		},
+	}
+
+	// Emulate a Tor daemon that does not know the PoW keywords: the
+	// first ADD_ONION is rejected, the second one succeeds.
+	cmds := make(chan string, 2)
+	go func() {
+		r := textproto.NewReader(bufio.NewReader(proxy.serverConn))
+		replies := []string{
+			"512 Bad arguments to ADD_ONION: Unrecognized " +
+				"keyword argument \"PoWDefensesEnabled\"\r\n",
+			"250-ServiceID=fakeID\r\n" +
+				"250-PrivateKey=ED25519-V3:fakeKey\r\n" +
+				"250 OK\r\n",
+		}
+		for _, reply := range replies {
+			line, err := r.ReadLine()
+			if err != nil {
+				return
+			}
+			cmds <- line
+
+			_, err = proxy.serverConn.Write([]byte(reply))
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	addr, err := c.AddOnion(cfg)
+	require.NoError(t, err)
+	require.Equal(t, "fakeID.onion", addr.OnionService)
+
+	require.Equal(t, "ADD_ONION NEW:ED25519-V3 "+
+		"Flags=MaxStreamsCloseCircuit MaxStreams=200 "+
+		"PoWDefensesEnabled=1 Port=9735,9735 ", <-cmds)
+	require.Equal(t, "ADD_ONION NEW:ED25519-V3 "+
+		"Flags=MaxStreamsCloseCircuit MaxStreams=200 "+
+		"Port=9735,9735 ", <-cmds)
+}
+
+// TestAddOnionNoRetryOnOtherErrors checks that AddOnion does not retry when
+// Tor rejects the command for a reason unrelated to proof-of-work.
+func TestAddOnionNoRetryOnOtherErrors(t *testing.T) {
+	t.Parallel()
+
+	proxy := createTestProxy(t)
+	t.Cleanup(proxy.cleanUp)
+
+	c := &Controller{conn: proxy.clientConn, version: "0.4.9.18"}
+	cfg := AddOnionConfig{
+		VirtualPort: 9735,
+		DoS:         DoSConfig{PoW: true},
+	}
+
+	_, err := proxy.serverConn.Write(
+		[]byte("512 Invalid VIRTPORT/TARGET\r\n"),
+	)
+	require.NoError(t, err)
+
+	_, err = c.AddOnion(cfg)
+	require.ErrorIs(t, err, errCodeNotMatch)
 }

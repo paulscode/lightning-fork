@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 var (
@@ -191,6 +192,71 @@ type AddOnionConfig struct {
 	// NOTE: If not specified, then nothing will be stored, making onion
 	// services unrecoverable after shutdown.
 	Store OnionStore
+
+	// DoS holds the optional denial of service defenses requested for the
+	// onion service. The zero value requests none of them, which keeps
+	// the ADD_ONION command unchanged.
+	DoS DoSConfig
+}
+
+// DoSConfig holds the denial of service defenses that Tor can apply to an
+// ephemeral onion service created through ADD_ONION.
+type DoSConfig struct {
+	// PoW enables Tor's proof-of-work defense (PoWDefensesEnabled=1).
+	// Tor only asks clients for work while the service is under load.
+	// Requires Tor 0.4.9.2 or later; older versions reject the keyword
+	// and the service is then created without it.
+	PoW bool
+
+	// PoWQueueRate is the rate, in requests per second, at which the
+	// service processes the queue of pending introduction requests
+	// (PoWQueueRate=). Zero keeps Tor's default. Only used with PoW.
+	PoWQueueRate uint32
+
+	// PoWQueueBurst is the maximum burst of requests processed from the
+	// queue (PoWQueueBurst=). Zero keeps Tor's default. Only used with
+	// PoW.
+	PoWQueueBurst uint32
+
+	// MaxStreams is the maximum number of streams allowed per
+	// rendezvous circuit (MaxStreams=). Zero means unlimited.
+	MaxStreams int
+
+	// MaxStreamsCloseCircuit makes Tor close the rendezvous circuit,
+	// instead of only rejecting the stream, when MaxStreams is
+	// exceeded (Flags=MaxStreamsCloseCircuit).
+	MaxStreamsCloseCircuit bool
+}
+
+// params returns the ADD_ONION arguments for the requested defenses, each
+// followed by a space, or an empty string if none were requested.
+func (d DoSConfig) params() string {
+	var b strings.Builder
+
+	if d.MaxStreamsCloseCircuit {
+		b.WriteString("Flags=MaxStreamsCloseCircuit ")
+	}
+	if d.MaxStreams > 0 {
+		fmt.Fprintf(&b, "MaxStreams=%d ", d.MaxStreams)
+	}
+	if d.PoW {
+		b.WriteString("PoWDefensesEnabled=1 ")
+		if d.PoWQueueRate > 0 {
+			fmt.Fprintf(&b, "PoWQueueRate=%d ", d.PoWQueueRate)
+		}
+		if d.PoWQueueBurst > 0 {
+			fmt.Fprintf(&b, "PoWQueueBurst=%d ", d.PoWQueueBurst)
+		}
+	}
+
+	return b.String()
+}
+
+// isPoWUnsupported returns true if a reply to ADD_ONION shows that the Tor
+// daemon does not know the proof-of-work keywords, as is the case before
+// Tor 0.4.9.2.
+func isPoWUnsupported(code int, reply string) bool {
+	return code == invalidNumOfArguments && strings.Contains(reply, "PoW")
 }
 
 // prepareKeyparam takes a config and prepares the key param to be used inside
@@ -268,7 +334,8 @@ func (c *Controller) prepareAddOnion(cfg AddOnionConfig) (string, string,
 
 	// Send the command to create the onion service to the Tor server and
 	// await its response.
-	cmd := fmt.Sprintf("ADD_ONION %s %s", keyParam, portParam)
+	cmd := fmt.Sprintf("ADD_ONION %s %s%s", keyParam, cfg.DoS.params(),
+		portParam)
 
 	return cmd, keyParam, nil
 }
@@ -297,7 +364,24 @@ func (c *Controller) AddOnion(cfg AddOnionConfig) (*OnionAddr, error) {
 
 	// Send the command to create the onion service to the Tor server and
 	// await its response.
-	_, reply, err := c.sendCommand(cmd)
+	code, reply, err := c.sendCommand(cmd)
+
+	// Tor versions before 0.4.9.2 do not know the proof-of-work keywords
+	// and reject the whole command. In that case, create the service
+	// without them rather than failing.
+	if err != nil && cfg.DoS.PoW && isPoWUnsupported(code, reply) {
+		log.Warnf("Tor %v does not support the onion service PoW "+
+			"defense (requires 0.4.9.2 or later), creating the "+
+			"service without it", c.version)
+
+		cfg.DoS.PoW = false
+		cmd, keyParam, err = c.prepareAddOnion(cfg)
+		if err != nil {
+			return nil, err
+		}
+
+		_, reply, err = c.sendCommand(cmd)
+	}
 	if err != nil {
 		return nil, err
 	}
