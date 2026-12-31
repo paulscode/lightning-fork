@@ -3751,6 +3751,7 @@ func (s *server) createNewHiddenService(ctx context.Context) error {
 			s.cfg.Tor.PrivateKeyPath, 0600, s.cfg.Tor.EncryptKey,
 			encrypter,
 		),
+		DoS: s.cfg.Tor.DoS(),
 	}
 
 	addr, err := s.torController.AddOnion(onionCfg)

@@ -590,6 +590,7 @@ func Main(cfg *Config, lisCfg ListenerCfg, implCfg *ImplementationCfg,
 			wtCfg.TorController = torController
 			wtCfg.WatchtowerKeyPath = cfg.Tor.WatchtowerKeyPath
 			wtCfg.EncryptKey = cfg.Tor.EncryptKey
+			wtCfg.TorDoS = cfg.Tor.DoS()
 			wtCfg.KeyRing = activeChainControl.KeyRing
 		}
 

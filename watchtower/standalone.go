@@ -184,6 +184,7 @@ func (w *Standalone) createNewHiddenService() error {
 			w.cfg.WatchtowerKeyPath, 0600, w.cfg.EncryptKey,
 			encrypter,
 		),
+		DoS: w.cfg.TorDoS,
 	}
 
 	addr, err := w.cfg.TorController.AddOnion(onionCfg)
