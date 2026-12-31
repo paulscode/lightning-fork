@@ -240,3 +240,7 @@ replace github.com/btcsuite/btcwallet => github.com/paulscode/btcwallet-blake2b 
 replace github.com/btcsuite/btcwallet/wallet/txauthor => github.com/paulscode/btcwallet-blake2b/wallet/txauthor v1.3.5-blake2b.1
 
 replace github.com/lightninglabs/neutrino => github.com/paulscode/neutrino-blake2b v0.17.1-blake2b.2
+
+// The tor package is built from this repository so that onion services can be
+// created with Tor's DoS defenses (tor.pow, tor.maxstreams, ...).
+replace github.com/lightningnetwork/lnd/tor => ./tor

@@ -101,6 +101,10 @@ type Config struct {
 	// EncryptKey will encrypt the Tor private key on disk.
 	EncryptKey bool
 
+	// TorDoS holds the DoS defenses requested for the watchtower's onion
+	// service.
+	TorDoS tor.DoSConfig
+
 	// KeyRing is the KeyRing to use when encrypting the Tor private key.
 	KeyRing keychain.KeyRing
 }

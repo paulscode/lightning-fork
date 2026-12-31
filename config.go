@@ -1359,6 +1359,11 @@ func ValidateConfig(cfg Config, interceptor signal.Interceptor, fileParser,
 		return nil, mkErr(str)
 	}
 
+	if cfg.Tor.MaxStreams < 0 || cfg.Tor.MaxStreams > 65535 {
+		return nil, mkErr("tor.maxstreams must be between 0 and " +
+			"65535")
+	}
+
 	if cfg.DisableListen && cfg.Tor.V3 {
 		return nil, mkErr("listening must be enabled when enabling " +
 			"inbound connections over Tor")
